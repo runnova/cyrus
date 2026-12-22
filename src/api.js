@@ -1,0 +1,90 @@
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function trimServer(server) {
+  return String(server || '').trim().replace(/\/+$/, '')
+}
+
+// Key paths may contain several segments; encode each one without touching the slashes.
+function encodeKeyPath(path) {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
+export function createApi(server, token) {
+  const base = trimServer(server)
+
+  async function request(method, path, body, options = {}) {
+    const headers = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+
+    let payload
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      payload = JSON.stringify(body)
+    }
+
+    let res
+    try {
+      res = await fetch(base + path, { method, headers, body: payload, signal: options.signal })
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err
+      throw new ApiError(0, 'could not reach the Cyrus server')
+    }
+
+    if (res.status === 204) return null
+
+    const text = await res.text()
+    let data = null
+    if (text) {
+      try {
+        data = JSON.parse(text)
+      } catch {
+        data = null
+      }
+    }
+
+    if (!res.ok) {
+      const message = (data && data.error) || `request failed (${res.status})`
+      throw new ApiError(res.status, message)
+    }
+
+    return data
+  }
+
+  return {
+    server: base,
+    request,
+
+    register: (email, username, password) => request('POST', '/register', { email, username, password }),
+    login: (username, password) => request('POST', '/login', { username, password }),
+    logout: () => request('POST', '/logout'),
+
+    me: () => request('GET', '/me'),
+
+    listKeys: () => request('GET', '/keys'),
+    getKey: (path) => request('GET', `/keys/${encodeKeyPath(path)}`),
+    putKey: (path, value) => request('PUT', `/keys/${encodeKeyPath(path)}`, { value }),
+    deleteKey: (path) => request('DELETE', `/keys/${encodeKeyPath(path)}`),
+
+    getUser: (username) => request('GET', `/users/${encodeURIComponent(username)}`),
+    setPresence: (status, text) => request('POST', '/presence', { status, text }),
+
+    authorized: () => request('GET', '/authorized'),
+    blocked: () => request('GET', '/blocked'),
+    authorize: (username) => request('POST', `/authorize/${encodeURIComponent(username)}`),
+    unauthorize: (username) => request('DELETE', `/authorize/${encodeURIComponent(username)}`),
+    block: (username) => request('POST', `/block/${encodeURIComponent(username)}`),
+    unblock: (username) => request('DELETE', `/block/${encodeURIComponent(username)}`),
+
+    connect: (username) => request('POST', `/connect/${encodeURIComponent(username)}`),
+    accept: (id) => request('POST', `/accept/${encodeURIComponent(id)}`),
+    reject: (id) => request('POST', `/reject/${encodeURIComponent(id)}`),
+    disconnect: (id) => request('DELETE', `/connections/${encodeURIComponent(id)}`),
+    signal: (connectionId, payload) => request('POST', '/signal', { connection_id: connectionId, payload }),
+  }
+}

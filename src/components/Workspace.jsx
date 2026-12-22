@@ -1,0 +1,567 @@
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { createApi } from '../api.js'
+import { connectEvents } from '../sse.js'
+import { CallManager } from '../call.js'
+import { decodeContacts, writeContacts } from '../contacts.js'
+import { loadCallLog, saveCallLog, loadProfileCache, saveProfileCache } from '../storage.js'
+import { sameName, validAccent, validUsername } from '../format.js'
+
+import Sidebar from './Sidebar.jsx'
+import CallOverlay from './CallOverlay.jsx'
+import Toasts from './Toasts.jsx'
+import ContactsPage from '../pages/ContactsPage.jsx'
+import CallsPage from '../pages/CallsPage.jsx'
+import AuthorizedPage from '../pages/AuthorizedPage.jsx'
+import BlockedPage from '../pages/BlockedPage.jsx'
+import ProfilePage from '../pages/ProfilePage.jsx'
+
+export default function Workspace({ session, onLogout, onExpire }) {
+  const apiRef = useRef(null)
+  if (!apiRef.current) apiRef.current = createApi(session.server, session.token)
+
+  const onExpireRef = useRef(onExpire)
+  onExpireRef.current = onExpire
+  const onLogoutRef = useRef(onLogout)
+  onLogoutRef.current = onLogout
+
+  const failSession = useCallback((message) => onExpireRef.current(message), [])
+
+  const toastSeq = useRef(0)
+  const toast = useCallback((text, kind = 'info') => {
+    const id = ++toastSeq.current
+    setToasts((list) => [...list, { id, text, kind }])
+    setTimeout(() => {
+      setToasts((list) => list.filter((entry) => entry.id !== id))
+    }, 5000)
+  }, [])
+
+  const report = useCallback(
+    (err, fallback) => {
+      if (err?.status === 401) {
+        failSession('Your session expired. Log in again.')
+        return
+      }
+      if (err?.status === 403 && /banned/i.test(err.message || '')) {
+        failSession('This account is banned.')
+        return
+      }
+      const messages = {
+        0: 'Could not reach the Cyrus server.',
+        403: 'Not allowed.',
+        404: 'No such user.',
+        409: err?.message || 'That has already been done.',
+        413: 'That is too much data for the account key space.',
+        429: 'Rate limited. Try again a little later.',
+      }
+      toast(messages[err?.status] || err?.message || fallback || 'Something went wrong.', 'error')
+    },
+    [failSession, toast],
+  )
+
+  const [me, setMe] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  const [page, setPage] = useState('contacts')
+  const [contacts, setContacts] = useState([])
+  const contactsRef = useRef([])
+  const contactChunksRef = useRef([])
+
+  const [profiles, setProfiles] = useState(() => loadProfileCache(session.server))
+  const profilesRef = useRef(profiles)
+
+  const [authorized, setAuthorized] = useState([])
+  const [blocked, setBlocked] = useState([])
+  const [sseStatus, setSseStatus] = useState('connecting')
+  const [refreshing, setRefreshing] = useState(false)
+  const [call, setCall] = useState(null)
+  const [callLog, setCallLog] = useState(loadCallLog)
+  const [toasts, setToasts] = useState([])
+
+  const updateProfile = useCallback(
+    (profile) => {
+      if (!profile || !profile.username) return
+      const key = profile.username.toLowerCase()
+      const next = { ...profilesRef.current, [key]: profile }
+      profilesRef.current = next
+      saveProfileCache(session.server, next)
+      setProfiles(next)
+    },
+    [session.server],
+  )
+
+  const refreshPeer = useCallback(
+    async (username) => {
+      if (!username) return null
+      try {
+        const profile = await apiRef.current.getUser(username)
+        updateProfile(profile)
+        return profile
+      } catch (err) {
+        if (err?.status === 401) failSession('Your session expired. Log in again.')
+        return null
+      }
+    },
+    [failSession, updateProfile],
+  )
+
+  const refreshAllContacts = useCallback(
+    async (names) => {
+      const list = names || contactsRef.current
+      if (!list.length) return
+      setRefreshing(true)
+      let limited = false
+      for (const name of list) {
+        try {
+          const profile = await apiRef.current.getUser(name)
+          updateProfile(profile)
+        } catch (err) {
+          if (err?.status === 429) {
+            limited = true
+            break
+          }
+          if (err?.status === 401) {
+            failSession('Your session expired. Log in again.')
+            break
+          }
+        }
+      }
+      setRefreshing(false)
+      if (limited) toast('Presence refresh was rate limited. Try again in a minute.', 'error')
+    },
+    [failSession, toast, updateProfile],
+  )
+
+  const refreshMe = useCallback(async () => {
+    try {
+      const fresh = await apiRef.current.me()
+      setMe(fresh)
+    } catch (err) {
+      if (err?.status === 401) failSession('Your session expired. Log in again.')
+    }
+  }, [failSession])
+
+  // ---- call manager -------------------------------------------------------
+
+  const callRef = useRef(null)
+  if (!callRef.current) {
+    callRef.current = new CallManager({
+      api: apiRef.current,
+      onChange: (snapshot) => setCall(snapshot),
+      onEnd: (record) => {
+        setCallLog((list) => {
+          const next = [record, ...list].slice(0, 50)
+          saveCallLog(next)
+          return next
+        })
+        refreshPeer(record.peer)
+      },
+      onError: (text) => toast(text, 'error'),
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      callRef.current?.dispose()
+    }
+  }, [])
+
+  // ---- initial load -------------------------------------------------------
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setLoadError(null)
+
+    async function load() {
+      try {
+        const [meRes, authorizedRes, blockedRes, keysRes] = await Promise.all([
+          apiRef.current.me(),
+          apiRef.current.authorized(),
+          apiRef.current.blocked(),
+          apiRef.current.listKeys(),
+        ])
+        if (!alive) return
+
+        setMe(meRes)
+        setAuthorized(authorizedRes.users || [])
+        setBlocked(blockedRes.users || [])
+
+        const parsed = decodeContacts(keysRes.keys)
+        contactsRef.current = parsed.names
+        contactChunksRef.current = parsed.chunks
+        setContacts(parsed.names)
+
+        setLoading(false)
+        setRefreshing(false)
+        refreshAllContacts(parsed.names)
+      } catch (err) {
+        if (!alive) return
+        if (err?.status === 401) {
+          failSession('Your session expired. Log in again.')
+          return
+        }
+        if (err?.status === 403) {
+          failSession('This account is banned.')
+          return
+        }
+        setLoadError(
+          err?.status === 0
+            ? `Could not reach ${session.server}. Is the Cyrus server running?`
+            : err?.message || 'Could not load your account.',
+        )
+        setLoading(false)
+      }
+    }
+
+    load()
+    return () => {
+      alive = false
+    }
+  }, [reloadKey, refreshAllContacts, failSession, session.server])
+
+  // ---- server events ------------------------------------------------------
+
+  const handleEvent = useCallback(
+    (evt) => {
+      if (!evt || typeof evt.type !== 'string') return
+
+      const manager = callRef.current
+      const activePeer = manager?.call?.peer
+
+      if (evt.type === 'invited' && evt.data?.from) {
+        toast(`${evt.data.from} is calling you`, 'call')
+        refreshPeer(evt.data.from)
+      }
+
+      if (evt.type === 'accepted' || evt.type === 'disconnected') {
+        if (activePeer) refreshPeer(activePeer)
+      }
+
+      manager?.handleEvent(evt)
+    },
+    [refreshPeer, toast],
+  )
+
+  useEffect(() => {
+    const connection = connectEvents({
+      server: session.server,
+      token: session.token,
+      onEvent: handleEvent,
+      onStatus: (status) => {
+        setSseStatus(status)
+        if (status === 'unauthorized') {
+          failSession('Your session is no longer valid. Log in again.')
+        } else if (status === 'open') {
+          refreshMe()
+        }
+      },
+    })
+    return () => connection.stop()
+  }, [session.server, session.token, handleEvent, refreshMe, failSession])
+
+  // presence refresh every two minutes while the tab is visible
+  useEffect(() => {
+    if (loading || loadError) return undefined
+    const id = setInterval(() => {
+      if (document.hidden) return
+      if (callRef.current?.call) return
+      refreshAllContacts()
+    }, 120000)
+    return () => clearInterval(id)
+  }, [loading, loadError, refreshAllContacts])
+
+  // ---- contact actions ----------------------------------------------------
+
+  const addContact = useCallback(
+    async (input) => {
+      const username = String(input || '').trim()
+      if (!validUsername(username)) {
+        toast('Usernames are 2-30 characters: letters, numbers, and _ . -', 'error')
+        return false
+      }
+      if (contactsRef.current.some((name) => sameName(name, username))) {
+        toast(`${username} is already a contact.`, 'info')
+        return false
+      }
+      try {
+        const profile = await apiRef.current.getUser(username)
+        const canonical = profile?.username || username
+        if (contactsRef.current.some((name) => sameName(name, canonical))) {
+          toast(`${canonical} is already a contact.`, 'info')
+          updateProfile(profile)
+          return false
+        }
+        const nextNames = [...contactsRef.current, canonical]
+        const nextChunks = await writeContacts(apiRef.current, contactChunksRef.current, nextNames)
+        contactChunksRef.current = nextChunks
+        contactsRef.current = nextNames
+        setContacts(nextNames)
+        updateProfile(profile)
+        toast(`Added ${canonical}.`, 'good')
+        return true
+      } catch (err) {
+        if (err?.status === 404) toast(`No user called ${username}.`, 'error')
+        else if (err?.status === 409) toast(err.message || 'Already saved.', 'info')
+        else report(err, 'Could not add that contact.')
+        return false
+      }
+    },
+    [report, toast, updateProfile],
+  )
+
+  const removeContact = useCallback(
+    async (username) => {
+      const nextNames = contactsRef.current.filter((name) => !sameName(name, username))
+      try {
+        const nextChunks = await writeContacts(apiRef.current, contactChunksRef.current, nextNames)
+        contactChunksRef.current = nextChunks
+        contactsRef.current = nextNames
+        setContacts(nextNames)
+        toast(`Removed ${username} from contacts.`, 'info')
+      } catch (err) {
+        report(err, 'Could not remove that contact.')
+      }
+    },
+    [report, toast],
+  )
+
+  const addAuthorized = useCallback(
+    async (input) => {
+      const username = String(input || '').trim()
+      if (!validUsername(username)) {
+        toast('Usernames are 2-30 characters: letters, numbers, and _ . -', 'error')
+        return false
+      }
+      try {
+        await apiRef.current.authorize(username)
+        const canonical = profilesRef.current[username.toLowerCase()]?.username || username
+        setAuthorized((prev) =>
+          prev.some((name) => sameName(name, canonical)) ? prev : [...prev, canonical],
+        )
+        toast(`Authorized ${canonical}. They can connect to you now.`, 'good')
+        refreshPeer(canonical)
+        return true
+      } catch (err) {
+        if (err?.status === 404) toast(`No user called ${username}.`, 'error')
+        else if (err?.status === 409) toast(err.message || 'Could not authorize that user.', 'info')
+        else report(err, 'Could not authorize that user.')
+        return false
+      }
+    },
+    [refreshPeer, report, toast],
+  )
+
+  const removeAuthorized = useCallback(
+    async (username) => {
+      try {
+        await apiRef.current.unauthorize(username)
+        setAuthorized((prev) => prev.filter((name) => !sameName(name, username)))
+        toast(`Removed ${username} from authorized.`, 'info')
+      } catch (err) {
+        if (err?.status === 404) {
+          setAuthorized((prev) => prev.filter((name) => !sameName(name, username)))
+        }
+        report(err, 'Could not remove that user from authorized.')
+      }
+    },
+    [report, toast],
+  )
+
+  const blockUser = useCallback(
+    async (input) => {
+      const username = String(input || '').trim()
+      if (!validUsername(username)) {
+        toast('Usernames are 2-30 characters: letters, numbers, and _ . -', 'error')
+        return false
+      }
+      try {
+        await apiRef.current.block(username)
+        const canonical = profilesRef.current[username.toLowerCase()]?.username || username
+        setBlocked((prev) =>
+          prev.some((name) => sameName(name, canonical)) ? prev : [...prev, canonical],
+        )
+        setAuthorized((prev) => prev.filter((name) => !sameName(name, canonical)))
+        toast(`Blocked ${canonical}. Calls and invites are cut off.`, 'good')
+        refreshPeer(canonical)
+        return true
+      } catch (err) {
+        if (err?.status === 404) toast(`No user called ${username}.`, 'error')
+        else if (err?.status === 409) toast(err.message || 'Could not block that user.', 'info')
+        else report(err, 'Could not block that user.')
+        return false
+      }
+    },
+    [refreshPeer, report, toast],
+  )
+
+  const unblockUser = useCallback(
+    async (username) => {
+      try {
+        await apiRef.current.unblock(username)
+        setBlocked((prev) => prev.filter((name) => !sameName(name, username)))
+        toast(`Unblocked ${username}.`, 'good')
+      } catch (err) {
+        if (err?.status === 404) {
+          setBlocked((prev) => prev.filter((name) => !sameName(name, username)))
+        }
+        report(err, 'Could not unblock that user.')
+      }
+    },
+    [report, toast],
+  )
+
+  const callPeer = useCallback((username) => {
+    callRef.current?.startOutgoing(username)
+  }, [])
+
+  const handleProfileSaved = useCallback((fresh) => {
+    setMe(fresh)
+  }, [])
+
+  const clearCallLog = useCallback(() => {
+    setCallLog([])
+    saveCallLog([])
+  }, [])
+
+  const handleLogout = useCallback(async () => {
+    try {
+      callRef.current?.dispose()
+    } catch {
+      // ignore
+    }
+    try {
+      await apiRef.current.logout()
+    } catch {
+      // the session may already be gone; log out locally anyway
+    }
+    onLogoutRef.current()
+  }, [])
+
+  const dismissToast = useCallback((id) => {
+    setToasts((list) => list.filter((entry) => entry.id !== id))
+  }, [])
+
+  // ---- render -------------------------------------------------------------
+
+  const accentRaw = me?.profile?.accent
+  const accent = typeof accentRaw === 'string' && validAccent(accentRaw) ? accentRaw.trim() : null
+
+  const callProfile = call ? profiles[String(call.peer).toLowerCase()] : null
+
+  let content
+  if (loading) {
+    content = (
+      <div class="page page-message">
+        <div class="spinner" />
+        <p class="muted">Loading your workspace…</p>
+      </div>
+    )
+  } else if (!me && loadError) {
+    content = (
+      <div class="page page-message">
+        <h1>Can’t load your account</h1>
+        <p class="muted">{loadError}</p>
+        <div class="row-actions">
+          <button
+            type="button"
+            class="btn primary"
+            onClick={() => {
+              setLoadError(null)
+              setLoading(true)
+              setReloadKey((key) => key + 1)
+            }}
+          >
+            Try again
+          </button>
+          <button type="button" class="btn ghost" onClick={handleLogout}>
+            Log out
+          </button>
+        </div>
+      </div>
+    )
+  } else if (page === 'contacts') {
+    content = (
+      <ContactsPage
+        contacts={contacts}
+        profiles={profiles}
+        authorized={authorized}
+        blocked={blocked}
+        callActive={Boolean(call)}
+        refreshing={refreshing}
+        onRefresh={() => refreshAllContacts()}
+        onAdd={addContact}
+        onRemove={removeContact}
+        onCall={callPeer}
+        onAuthorize={addAuthorized}
+        onUnauthorize={removeAuthorized}
+        onBlock={blockUser}
+        onUnblock={unblockUser}
+      />
+    )
+  } else if (page === 'calls') {
+    content = <CallsPage call={call} callLog={callLog} profiles={profiles} onClear={clearCallLog} />
+  } else if (page === 'authorized') {
+    content = (
+      <AuthorizedPage
+        users={authorized}
+        profiles={profiles}
+        blocked={blocked}
+        onAdd={addAuthorized}
+        onRemove={removeAuthorized}
+        onBlock={blockUser}
+      />
+    )
+  } else if (page === 'blocked') {
+    content = (
+      <BlockedPage
+        users={blocked}
+        profiles={profiles}
+        onAdd={blockUser}
+        onRemove={unblockUser}
+      />
+    )
+  } else {
+    content = (
+      <ProfilePage
+        api={apiRef.current}
+        me={me}
+        toast={toast}
+        report={report}
+        onSaved={handleProfileSaved}
+      />
+    )
+  }
+
+  return (
+    <div class="shell" style={accent ? { '--accent': accent } : undefined}>
+      <Sidebar
+        me={me}
+        page={page}
+        onNavigate={setPage}
+        counts={{
+          contacts: contacts.length,
+          calls: callLog.length,
+          authorized: authorized.length,
+          blocked: blocked.length,
+        }}
+        sseStatus={sseStatus}
+        onLogout={handleLogout}
+      />
+
+      <main class="main">{content}</main>
+
+      <CallOverlay
+        call={call}
+        profile={callProfile}
+        onAccept={() => callRef.current?.acceptIncoming()}
+        onDecline={() => callRef.current?.hangup()}
+        onHangup={() => callRef.current?.hangup()}
+        onToggleMute={() => callRef.current?.toggleMute()}
+      />
+
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  )
+}
