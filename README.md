@@ -2,7 +2,9 @@
 
 A web client for a Cyrus server: contacts, presence, voice and video calls, authorization and blocking.
 
-Live at https://runnova.github.io/cyrus/. Built with Preact, Vite, plain JavaScript and vanilla CSS. No TypeScript, no Tailwind.
+Live at https://runnova.github.io/cyrus/.
+
+Licensed under the [Mozilla Public License 2.0](LICENSE). Built with Preact, Vite, plain JavaScript and vanilla CSS. No TypeScript, no Tailwind.
 
 The server it was built against lives in a separate repo (`../Runnova Cyrus/cyrus-server`). Nothing here depends on that folder; the client just talks to whatever server URL you give it on the login screen.
 
