@@ -10,7 +10,6 @@ function trimServer(server) {
   return String(server || '').trim().replace(/\/+$/, '')
 }
 
-// Key paths may contain several segments; encode each one without touching the slashes.
 function encodeKeyPath(path) {
   return path.split('/').map(encodeURIComponent).join('/')
 }

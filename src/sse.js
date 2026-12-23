@@ -1,6 +1,3 @@
-// EventSource cannot send an Authorization header, so /events is read through
-// fetch() and the server-sent event stream is parsed by hand.
-
 const DEFAULT_RETRY_MS = 3000
 
 export function connectEvents({ server, token, onEvent, onStatus }) {

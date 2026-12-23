@@ -2,10 +2,11 @@ import Avatar from './Avatar.jsx'
 import {
   Users,
   Phone,
-  ShieldCheck,
   Ban,
   User,
-  LogOut,
+  RefreshCw,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-preact'
 
 const STATUS_TEXT = {
@@ -15,7 +16,7 @@ const STATUS_TEXT = {
   unauthorized: 'Signed out',
 }
 
-export default function Sidebar({ me, page, onNavigate, counts, sseStatus, onLogout }) {
+export default function Sidebar({ me, page, onNavigate, counts, sseStatus, refreshing, onRefresh, collapsed, onToggleSidebar }) {
   const myProfile = me
     ? {
         display_name: me.profile?.display_name || me.username,
@@ -27,27 +28,46 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, onLog
   const navItems = [
     { id: 'contacts', label: 'Contacts', icon: Users, count: counts.contacts },
     { id: 'calls', label: 'Calls', icon: Phone, count: counts.calls },
-    { id: 'authorized', label: 'Authorized', icon: ShieldCheck, count: counts.authorized },
     { id: 'blocked', label: 'Blocked', icon: Ban, count: counts.blocked },
     { id: 'profile', label: 'Profile', icon: User, count: 0 },
   ]
 
   return (
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark">C</span>
-        <span class="brand-name">Cyrus</span>
+    <aside class={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+      <div class="brand brand-small">
+        <img src="cyrus.png" alt="" />
+        <button
+          type="button"
+          class="btn ghost small icon-only brand-toggle"
+          onClick={onToggleSidebar}
+          title={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+          aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+          aria-expanded={!collapsed}
+        >
+          {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+        </button>
       </div>
 
       {me && (
-        <button type="button" class="me-card" onClick={() => onNavigate('profile')}>
-          <Avatar profile={myProfile} username={me.username} size="md" />
-          <span class="me-text">
-            <strong>{myProfile.display_name}</strong>
-            <span class="muted">@{me.username}</span>
-          </span>
-          <span class={`presence-dot ${presence.status}`} title={presence.status} />
-        </button>
+        <div class="me-card">
+          <button type="button" class="me-card-main" onClick={() => onNavigate('profile')}>
+            <Avatar profile={myProfile} username={me.username} size="md" status={presence.status} />
+            <span class="me-text">
+              <strong>{myProfile.display_name}</strong>
+              <span class="muted">@{me.username}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            class={`btn ghost small icon-only me-refresh ${refreshing ? 'is-busy' : ''}`}
+            onClick={onRefresh}
+            disabled={refreshing || !counts.contacts}
+            title={refreshing ? 'Refreshing presence…' : "Refresh everyone's presence"}
+            aria-label="Refresh presence"
+          >
+            <RefreshCw size={15} />
+          </button>
+        </div>
       )}
 
       <nav class="nav">
@@ -60,6 +80,8 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, onLog
               key={item.id}
               class={`nav-item ${active ? 'active' : ''}`}
               onClick={() => onNavigate(item.id)}
+              title={collapsed ? item.label : undefined}
+              aria-label={collapsed ? item.label : undefined}
               aria-current={active ? 'page' : undefined}
             >
               <IconComponent />
@@ -75,10 +97,6 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, onLog
           <span class="conn-dot" />
           <span>{STATUS_TEXT[sseStatus] || sseStatus}</span>
         </div>
-        <button type="button" class="btn ghost small" onClick={onLogout}>
-          <LogOut size={16} />
-          Log out
-        </button>
       </div>
     </aside>
   )

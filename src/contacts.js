@@ -1,6 +1,3 @@
-// Contacts are stored in the account's key space. A single key value is capped
-// at 500 bytes by the server, so the list is split across contacts/0, contacts/1, ...
-
 export const CONTACT_CHUNK_PREFIX = 'contacts/'
 export const MAX_CONTACT_CHUNK_BYTES = 500
 
@@ -12,7 +9,6 @@ export function chunkContacts(names) {
 
   for (const name of names) {
     const candidate = [...current, name]
-    // usernames are ASCII only, so string length is the byte length
     if (current.length && JSON.stringify(candidate).length > MAX_CONTACT_CHUNK_BYTES) {
       chunks.push(current)
       current = [name]
@@ -51,8 +47,6 @@ export function decodeContacts(keys) {
   return { names, chunks }
 }
 
-// Writes only the chunks that actually changed.
-// Returns the chunks as they now exist on the server.
 export async function writeContacts(api, previousChunks, names) {
   const nextChunks = chunkContacts(names)
   const count = Math.max(previousChunks.length, nextChunks.length)

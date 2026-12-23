@@ -1,4 +1,19 @@
-const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }]
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  {
+    urls: ['turn:turn.jami.net:3478?transport=udp', 'turn:turn.jami.net:3478?transport=tcp'],
+    username: 'ring',
+    credential: 'ring',
+  },
+]
+
+function cameraConstraints() {
+  return { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+}
+
+function getCameraStream() {
+  return navigator.mediaDevices.getUserMedia({ video: cameraConstraints() })
+}
 
 export function callErrorText(err, peer) {
   const message = (err && err.message) || 'Call failed'
@@ -11,8 +26,8 @@ export function callErrorText(err, peer) {
     if (/blocked/i.test(message)) return `A block is in the way between you and ${name}.`
   }
   if (err?.status === 429) return 'Rate limited. Give it a moment before trying again.'
-  if (err?.name === 'NotAllowedError') return 'Microphone access was denied. Allow the mic and try again.'
-  if (err?.name === 'NotFoundError') return 'No microphone was found on this device.'
+  if (err?.name === 'NotAllowedError') return 'Microphone or camera access was denied. Allow it and try again.'
+  if (err?.name === 'NotFoundError') return 'No microphone or camera was found on this device.'
   if (/WebRTC needs/i.test(message)) return message
   return message
 }
@@ -27,6 +42,7 @@ export class CallManager {
     this.call = null
     this.pc = null
     this.localStream = null
+    this.remoteStream = null
     this.audio = null
     this.connectedAt = null
 
@@ -39,7 +55,12 @@ export class CallManager {
 
   get snapshot() {
     if (!this.call) return null
-    return { ...this.call, connectedAt: this.connectedAt }
+    return {
+      ...this.call,
+      connectedAt: this.connectedAt,
+      localStream: this.localStream,
+      remoteStream: this.remoteStream,
+    }
   }
 
   emit() {
@@ -63,13 +84,12 @@ export class CallManager {
     this.finish('failed')
   }
 
-  // ---- user actions -------------------------------------------------------
-
-  async startOutgoing(peer) {
+  async startOutgoing(peer, options = {}) {
     if (this.call) {
       this.onError('You are already in a call.')
       return
     }
+    const video = Boolean(options?.video)
     try {
       const res = await this.api.connect(peer)
       this.signalsReady = false
@@ -80,6 +100,8 @@ export class CallManager {
         direction: 'outgoing',
         state: 'ringing',
         muted: false,
+        video,
+        cameraOn: video,
       })
     } catch (err) {
       this.onError(callErrorText(err, peer))
@@ -123,14 +145,52 @@ export class CallManager {
     this.update({ muted })
   }
 
-  // ---- event handling -----------------------------------------------------
+  async toggleCamera() {
+    const call = this.call
+    if (!call || !this.pc || !this.localStream) return
+
+    const track = this.localStream.getVideoTracks()[0]
+    if (track) {
+      const next = !track.enabled
+      track.enabled = next
+      this.update({ cameraOn: next })
+      return
+    }
+
+    try {
+      const stream = await getCameraStream()
+      if (!this.call || this.call.id !== call.id || !this.pc) {
+        for (const t of stream.getTracks()) t.stop()
+        return
+      }
+      const fresh = stream.getVideoTracks()[0]
+      this.localStream.addTrack(fresh)
+      this.pc.addTrack(fresh, this.localStream)
+      this.update({ video: true, cameraOn: true })
+      await this.negotiate()
+    } catch (err) {
+      this.onError(callErrorText(err, call.peer))
+    }
+  }
+
+  async negotiate() {
+    const call = this.call
+    const pc = this.pc
+    if (!call || !pc || pc.signalingState !== 'stable') return
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await this.api.signal(call.id, {
+      type: 'offer',
+      sdp: pc.localDescription.sdp,
+      video: Boolean(this.call?.video),
+    })
+  }
 
   handleEvent(evt) {
     const data = evt.data || {}
 
     if (evt.type === 'invited') {
       if (this.call) {
-        // cannot take two calls; tell the would-be caller the invite is gone
         this.api.reject(data.connection_id).catch(() => {})
         return
       }
@@ -142,6 +202,8 @@ export class CallManager {
         direction: 'incoming',
         state: 'ringing',
         muted: false,
+        video: false,
+        cameraOn: false,
       })
       return
     }
@@ -179,12 +241,16 @@ export class CallManager {
 
     try {
       this.createPeer()
-      await this.startMedia()
+      await this.startMedia({ video: Boolean(call.video) })
       if (!this.call || this.call.id !== call.id) return
       this.addLocalTracks()
       const offer = await this.pc.createOffer()
       await this.pc.setLocalDescription(offer)
-      await this.api.signal(call.id, { type: 'offer', sdp: this.pc.localDescription.sdp })
+      await this.api.signal(call.id, {
+        type: 'offer',
+        sdp: this.pc.localDescription.sdp,
+        video: Boolean(this.call.video),
+      })
       if (!this.call || this.call.id !== call.id) return
       this.signalsReady = true
       this.drainSignals()
@@ -215,6 +281,27 @@ export class CallManager {
 
     if (payload.type === 'offer') {
       if (pc.signalingState !== 'stable') return
+      const wantsVideo = Boolean(payload.video) || /^m=video/im.test(payload.sdp || '')
+      const initialOffer = !this.remoteReady
+
+      if (wantsVideo && this.call && !this.call.video) this.update({ video: true })
+
+      if (wantsVideo && initialOffer && this.localStream && !this.localStream.getVideoTracks().length) {
+        try {
+          const stream = await getCameraStream()
+          if (!this.pc || this.pc !== pc) {
+            for (const t of stream.getTracks()) t.stop()
+            return
+          }
+          const track = stream.getVideoTracks()[0]
+          this.localStream.addTrack(track)
+          pc.addTrack(track, this.localStream)
+          this.update({ cameraOn: true })
+        } catch {
+          this.update({ cameraOn: false })
+        }
+      }
+
       await pc.setRemoteDescription({ type: 'offer', sdp: payload.sdp })
       this.remoteReady = true
       await this.flushCandidates()
@@ -234,7 +321,6 @@ export class CallManager {
       try {
         await pc.addIceCandidate(payload.candidate)
       } catch {
-        // stale candidate, ignore
       }
     }
   }
@@ -247,12 +333,9 @@ export class CallManager {
       try {
         await this.pc.addIceCandidate(candidate)
       } catch {
-        // stale candidate, ignore
       }
     }
   }
-
-  // ---- peer connection & media -------------------------------------------
 
   createPeer() {
     this.connectedAt = null
@@ -288,24 +371,35 @@ export class CallManager {
     }
   }
 
-  async startMedia() {
+  async startMedia({ video = false } = {}) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('WebRTC needs https or localhost to reach the microphone.')
+      throw new Error('WebRTC needs https or localhost to reach the microphone and camera.')
     }
-    this.localStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    })
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    try {
+      this.localStream = await navigator.mediaDevices.getUserMedia({
+        audio,
+        video: video ? cameraConstraints() : false,
+      })
+    } catch (err) {
+      if (!video) throw err
+      this.localStream = await navigator.mediaDevices.getUserMedia({ audio, video: false })
+      this.update({ video: false, cameraOn: false })
+      this.onError('No camera available, so this is an audio call.')
+    }
+    if (video && this.localStream.getVideoTracks().length) this.update({ cameraOn: true })
   }
 
   addLocalTracks() {
     if (!this.pc || !this.localStream) return
-    for (const track of this.localStream.getAudioTracks()) {
+    for (const track of this.localStream.getTracks()) {
       this.pc.addTrack(track, this.localStream)
     }
   }
 
   attachRemote(stream) {
+    this.remoteStream = stream
+    this.emit()
     if (!this.audio) {
       const audio = document.createElement('audio')
       audio.autoplay = true
@@ -318,8 +412,6 @@ export class CallManager {
     if (playing && typeof playing.catch === 'function') playing.catch(() => {})
   }
 
-  // ---- teardown -----------------------------------------------------------
-
   finish(outcome, { remote = false } = {}) {
     const call = this.call
     if (!call) return
@@ -329,8 +421,6 @@ export class CallManager {
 
     if (!remote) {
       if (call.direction === 'incoming' && call.state === 'ringing') {
-        // POST /reject sends no event to the caller, but DELETE does, so a
-        // declined invite is removed this way and the caller stops ringing.
         this.api.disconnect(call.id).catch(() => {})
       } else {
         this.api.disconnect(call.id).catch(() => {})
@@ -359,6 +449,8 @@ export class CallManager {
     this.remoteReady = false
     this.pendingCandidates = []
 
+    this.remoteStream = null
+
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) track.stop()
       this.localStream = null
@@ -371,7 +463,6 @@ export class CallManager {
       try {
         this.pc.close()
       } catch {
-        // ignore
       }
       this.pc = null
     }

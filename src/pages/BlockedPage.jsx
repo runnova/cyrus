@@ -19,16 +19,6 @@ export default function BlockedPage({ users, profiles, onAdd, onRemove }) {
 
   return (
     <section class="page">
-      <header class="page-head">
-        <div>
-          <h1>Blocked</h1>
-          <p class="muted">
-            Blocked users can’t call you or keep a connection open. Blocking also removes them from your
-            authorized list and cuts any active connection.
-          </p>
-        </div>
-      </header>
-
       <form class="add-row" onSubmit={submit}>
         <div class="input-icon">
           <Ban size={16} />
@@ -39,11 +29,16 @@ export default function BlockedPage({ users, profiles, onAdd, onRemove }) {
             spellcheck={false}
             autocomplete="off"
           />
+          <button
+            class={`btn primary small icon-only ${busy ? 'is-busy' : ''}`}
+            type="submit"
+            disabled={busy || !name.trim()}
+            title="Block"
+            aria-label="Block"
+          >
+            <Plus size={16} />
+          </button>
         </div>
-        <button class="btn primary" type="submit" disabled={busy || !name.trim()}>
-          <Plus size={16} />
-          {busy ? 'Blocking…' : 'Block'}
-        </button>
       </form>
 
       {users.length === 0 ? (

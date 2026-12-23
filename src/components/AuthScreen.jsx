@@ -91,7 +91,6 @@ export default function AuthScreen({ notice, onLogin }) {
         try {
           localStorage.setItem(SERVER_KEY, serverUrl)
         } catch {
-          // ignore
         }
         setMode('login')
         setPassword('')
@@ -102,7 +101,6 @@ export default function AuthScreen({ notice, onLogin }) {
         try {
           localStorage.setItem(SERVER_KEY, serverUrl)
         } catch {
-          // ignore
         }
         onLogin({ server: serverUrl, token: result.token, expiry: result.expiry })
       }
@@ -116,15 +114,17 @@ export default function AuthScreen({ notice, onLogin }) {
   return (
     <div class="auth-screen">
       <div class="auth-card">
-        <div class="brand brand-large">
-          <span class="brand-mark">C</span>
-          <span class="brand-name">Cyrus</span>
-        </div>
-        <p class="auth-tagline">
-          Storage, presence and peer-to-peer calling on your own Cyrus server.
-        </p>
+        <div className="data advert y">
+          <div class="brand brand-large">
+            <img src="cyrus.png" alt="" />
+          </div>
+          <p class="auth-tagline">
+            Storage, presence and peer-to-peer calling on your own Cyrus server.
+          </p>
 
-        {notice && <div class="banner banner-warn">{notice}</div>}
+        </div>
+        <div className="fill y data">
+          {notice && <div class="banner banner-warn">{notice}</div>}
         {info && <div class="banner banner-good">{info}</div>}
         {error && <div class="banner banner-bad">{error}</div>}
 
@@ -205,6 +205,8 @@ export default function AuthScreen({ notice, onLogin }) {
             : 'Registering creates the account on the server above. Logins and calls are peer to peer after that.'}
         </p>
       </div>
+        </div>
+
     </div>
   )
 }

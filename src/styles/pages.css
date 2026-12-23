@@ -6,28 +6,6 @@
   gap: 1.1rem;
 }
 
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-.page-head h1 {
-  font-size: 1.55rem;
-}
-
-.page-head p {
-  margin-top: 0.25rem;
-  max-width: 62ch;
-}
-
-.head-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
 .page-message {
   align-items: center;
   justify-content: center;
@@ -35,8 +13,6 @@
   gap: 0.8rem;
   text-align: center;
 }
-
-/* ---- add forms ---------------------------------------------------------- */
 
 .add-row {
   display: flex;
@@ -51,27 +27,19 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0 0.7rem;
-  background: var(--bg);
-  border: 1px solid var(--line-strong);
+  padding: 0 0.35rem 0 0.7rem;
+  background: var(--bg-elev-2);
   border-radius: var(--radius-sm);
   color: var(--text-faint);
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+  transition: box-shadow 0.15s;
 }
-
-.input-icon:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
 .input-icon svg {
   flex: none;
 }
 
 .input-icon input {
-  border: none;
+  flex: 1;
+  min-width: 0;
   background: transparent;
   padding: 0.6rem 0;
   box-shadow: none;
@@ -85,27 +53,49 @@
   max-width: 320px;
 }
 
-/* ---- contacts ----------------------------------------------------------- */
-
 .contact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  gap: 0.75rem;
+  align-items: start;
 }
 
 .contact-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev);
+  border-radius: var(--radius);
+}
+
+.contact-banner {
+  height: 64px;
+  background-color: var(--bg-elev-2);
+  background-size: cover;
+  background-position: center;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.contact-row {
   display: flex;
   align-items: center;
   gap: 0.85rem;
   flex-wrap: wrap;
   padding: 0.75rem 0.9rem;
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+}
+
+.contact-card.has-banner .contact-row {
+}
+
+.contact-card.has-banner .contact-row > .avatar-wrap .avatar {
+  box-shadow: 0 0 0 4px var(--bg-elev);
+}
+
+.contact-card.has-banner:hover .contact-row > .avatar-wrap .avatar {
+  box-shadow: 0 0 0 4px var(--bg-elev-2);
 }
 
 .contact-card:hover {
-  border-color: var(--line-strong);
+  background: var(--bg-elev-2);
 }
 
 .contact-card.is-blocked {
@@ -151,9 +141,55 @@
   gap: 0.4rem;
   flex-wrap: wrap;
   margin-left: auto;
+
+  &>button.btn.small {
+      padding: 1em;
+      border-radius: 4em;
+  }
 }
 
-/* ---- people lists (authorized / blocked) -------------------------------- */
+.menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 1em);
+  right: 0;
+  z-index: 20;
+  min-width: 10.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.menu-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.menu-item.danger:hover {
+  color: var(--bad);
+}
 
 .people-list {
   list-style: none;
@@ -171,7 +207,6 @@
   flex-wrap: wrap;
   padding: 0.65rem 0.85rem;
   background: var(--bg-elev);
-  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
@@ -192,15 +227,12 @@
   margin-left: auto;
 }
 
-/* ---- calls -------------------------------------------------------------- */
-
 .live-note {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.6rem 0.8rem;
   border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   font-size: 0.88rem;
 }
@@ -210,7 +242,6 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
   flex: none;
 }
 
@@ -229,7 +260,6 @@
   gap: 0.7rem;
   padding: 0.6rem 0.85rem;
   background: var(--bg-elev);
-  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
@@ -270,8 +300,6 @@
   font-size: 0.78rem;
   white-space: nowrap;
 }
-
-/* ---- profile ------------------------------------------------------------ */
 
 .profile-grid {
   display: grid;
@@ -322,33 +350,38 @@
 }
 
 .profile-preview {
-  position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  min-height: 180px;
-  padding: 0.9rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
   overflow: hidden;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 32%, var(--bg-elev-2)), var(--bg-elev-2));
+  background: var(--bg-elev-2);
+}
+
+.preview-banner {
+  height: 96px;
+  background-color: var(--bg-elev-2);
   background-size: cover;
   background-position: center;
 }
 
-.profile-preview::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, rgba(7, 9, 14, 0.88), rgba(7, 9, 14, 0.2) 60%, transparent);
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0 0.9rem 0.9rem;
 }
 
-.preview-avatar,
-.preview-text {
-  position: relative;
-  z-index: 1;
+.preview-avatar {
+  align-self: flex-start;
+  margin-top: -36px;
+}
+
+.preview-avatar .avatar {
+  box-shadow: 0 0 0 4px var(--bg-elev);
+}
+
+.profile-foot {
+  display: flex;
 }
 
 .preview-text {
@@ -395,14 +428,6 @@
 }
 
 @media (max-width: 600px) {
-  .add-row {
-    flex-wrap: wrap;
-  }
-
-  .add-row .btn {
-    width: 100%;
-  }
-
   .field-row {
     flex-wrap: wrap;
   }

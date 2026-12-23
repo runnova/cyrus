@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import Avatar from '../components/Avatar.jsx'
-import { formatDate, presenceWord, safeImageUrl, validAccent } from '../format.js'
-import { Save } from 'lucide-preact'
+import { formatDate, safeImageUrl, validAccent } from '../format.js'
+import { LogOut, Save } from 'lucide-preact'
 
 const STATUS_OPTIONS = [
   { value: 'ONLINE', label: 'Online' },
@@ -20,7 +20,7 @@ function fromMe(me) {
   }
 }
 
-export default function ProfilePage({ api, me, toast, report, onSaved }) {
+export default function ProfilePage({ api, me, toast, report, onSaved, onLogout }) {
   const [form, setForm] = useState(() => fromMe(me))
   const [busy, setBusy] = useState(false)
 
@@ -115,16 +115,6 @@ export default function ProfilePage({ api, me, toast, report, onSaved }) {
 
   return (
     <section class="page">
-      <header class="page-head">
-        <div>
-          <h1>Profile</h1>
-          <p class="muted">
-            Your public details live in your Cyrus keys and are visible to anyone with an account on this
-            server.
-          </p>
-        </div>
-      </header>
-
       <div class="profile-grid">
         <form class="card profile-form" onSubmit={save}>
           <label class="field">
@@ -225,26 +215,27 @@ export default function ProfilePage({ api, me, toast, report, onSaved }) {
         <div class="profile-side">
           <div class="card preview-card">
             <h2>Preview</h2>
-            <div
-              class="profile-preview"
-              style={
-                banner
-                  ? { backgroundImage: `url("${banner.replace(/"/g, '%22')}")` }
-                  : undefined
-              }
-            >
-              <span class="preview-avatar">
-                <Avatar profile={previewAvatar} username={me.username} size="xl" />
-              </span>
-              <div class="preview-text">
-                <strong>{previewAvatar.display_name}</strong>
-                <span class="handle">@{me.username}</span>
-                <div class="preview-presence">
-                  <span class={`status-chip status-${status}`}>
-                    <span class="dot" />
-                    {presenceWord(status)}
-                  </span>
-                  {form.text.trim() && <span class="presence-text">“{form.text.trim()}”</span>}
+            <div class="profile-preview">
+              <div
+                class="preview-banner"
+                style={
+                  banner
+                    ? { backgroundImage: `url("${banner.replace(/"/g, '%22')}")` }
+                    : undefined
+                }
+              />
+              <div class="preview-body">
+                <span class="preview-avatar">
+                  <Avatar profile={previewAvatar} username={me.username} size="xl" status={status} />
+                </span>
+                <div class="preview-text">
+                  <strong>{previewAvatar.display_name}</strong>
+                  <span class="handle">@{me.username}</span>
+                  {form.text.trim() && (
+                    <div class="preview-presence">
+                      <span class="presence-text">“{form.text.trim()}”</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -268,6 +259,13 @@ export default function ProfilePage({ api, me, toast, report, onSaved }) {
             </dl>
           </div>
         </div>
+      </div>
+
+      <div class="profile-foot">
+        <button type="button" class="btn ghost danger" onClick={onLogout}>
+          <LogOut size={16} />
+          Log out
+        </button>
       </div>
     </section>
   )

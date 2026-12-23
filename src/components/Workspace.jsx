@@ -11,7 +11,6 @@ import CallOverlay from './CallOverlay.jsx'
 import Toasts from './Toasts.jsx'
 import ContactsPage from '../pages/ContactsPage.jsx'
 import CallsPage from '../pages/CallsPage.jsx'
-import AuthorizedPage from '../pages/AuthorizedPage.jsx'
 import BlockedPage from '../pages/BlockedPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
 
@@ -64,6 +63,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const [reloadKey, setReloadKey] = useState(0)
 
   const [page, setPage] = useState('contacts')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [contacts, setContacts] = useState([])
   const contactsRef = useRef([])
   const contactChunksRef = useRef([])
@@ -78,6 +78,36 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const [call, setCall] = useState(null)
   const [callLog, setCallLog] = useState(loadCallLog)
   const [toasts, setToasts] = useState([])
+
+  const PAGE_ORDER = ['contacts', 'calls', 'blocked', 'profile']
+
+  const touchStartRef = useRef(null)
+
+  function handleTouchStart(event) {
+    const touch = event.touches[0]
+    if (!touch) return
+    if (event.target.closest('input, textarea, select')) return
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }
+
+  function handleTouchEnd(event) {
+    const start = touchStartRef.current
+    touchStartRef.current = null
+    if (!start) return
+    const touch = event.changedTouches[0]
+    if (!touch) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    const index = PAGE_ORDER.indexOf(page)
+    if (index < 0) return
+    const next = PAGE_ORDER[dx < 0 ? index + 1 : index - 1]
+    if (next) setPage(next)
+  }
+
+  function handleTouchCancel() {
+    touchStartRef.current = null
+  }
 
   const updateProfile = useCallback(
     (profile) => {
@@ -142,8 +172,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
     }
   }, [failSession])
 
-  // ---- call manager -------------------------------------------------------
-
   const callRef = useRef(null)
   if (!callRef.current) {
     callRef.current = new CallManager({
@@ -166,8 +194,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
       callRef.current?.dispose()
     }
   }, [])
-
-  // ---- initial load -------------------------------------------------------
 
   useEffect(() => {
     let alive = true
@@ -221,8 +247,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
     }
   }, [reloadKey, refreshAllContacts, failSession, session.server])
 
-  // ---- server events ------------------------------------------------------
-
   const handleEvent = useCallback(
     (evt) => {
       if (!evt || typeof evt.type !== 'string') return
@@ -261,7 +285,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
     return () => connection.stop()
   }, [session.server, session.token, handleEvent, refreshMe, failSession])
 
-  // presence refresh every two minutes while the tab is visible
   useEffect(() => {
     if (loading || loadError) return undefined
     const id = setInterval(() => {
@@ -271,8 +294,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
     }, 120000)
     return () => clearInterval(id)
   }, [loading, loadError, refreshAllContacts])
-
-  // ---- contact actions ----------------------------------------------------
 
   const addContact = useCallback(
     async (input) => {
@@ -416,6 +437,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
     callRef.current?.startOutgoing(username)
   }, [])
 
+  const videoCallPeer = useCallback((username) => {
+    callRef.current?.startOutgoing(username, { video: true })
+  }, [])
+
   const handleProfileSaved = useCallback((fresh) => {
     setMe(fresh)
   }, [])
@@ -429,12 +454,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
     try {
       callRef.current?.dispose()
     } catch {
-      // ignore
     }
     try {
       await apiRef.current.logout()
     } catch {
-      // the session may already be gone; log out locally anyway
     }
     onLogoutRef.current()
   }, [])
@@ -442,8 +465,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const dismissToast = useCallback((id) => {
     setToasts((list) => list.filter((entry) => entry.id !== id))
   }, [])
-
-  // ---- render -------------------------------------------------------------
 
   const accentRaw = me?.profile?.accent
   const accent = typeof accentRaw === 'string' && validAccent(accentRaw) ? accentRaw.trim() : null
@@ -454,7 +475,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
   if (loading) {
     content = (
       <div class="page page-message">
-        <div class="spinner" />
+        <svg class="spinner" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" fill="none" stroke="var(--line-strong)" stroke-width="3" />
+          <path d="M22 12a10 10 0 0 0-10-10" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" />
+        </svg>
         <p class="muted">Loading your workspace…</p>
       </div>
     )
@@ -489,11 +513,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
         authorized={authorized}
         blocked={blocked}
         callActive={Boolean(call)}
-        refreshing={refreshing}
-        onRefresh={() => refreshAllContacts()}
         onAdd={addContact}
         onRemove={removeContact}
         onCall={callPeer}
+        onVideoCall={videoCallPeer}
         onAuthorize={addAuthorized}
         onUnauthorize={removeAuthorized}
         onBlock={blockUser}
@@ -502,17 +525,6 @@ export default function Workspace({ session, onLogout, onExpire }) {
     )
   } else if (page === 'calls') {
     content = <CallsPage call={call} callLog={callLog} profiles={profiles} onClear={clearCallLog} />
-  } else if (page === 'authorized') {
-    content = (
-      <AuthorizedPage
-        users={authorized}
-        profiles={profiles}
-        blocked={blocked}
-        onAdd={addAuthorized}
-        onRemove={removeAuthorized}
-        onBlock={blockUser}
-      />
-    )
   } else if (page === 'blocked') {
     content = (
       <BlockedPage
@@ -530,6 +542,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         toast={toast}
         report={report}
         onSaved={handleProfileSaved}
+        onLogout={handleLogout}
       />
     )
   }
@@ -543,14 +556,24 @@ export default function Workspace({ session, onLogout, onExpire }) {
         counts={{
           contacts: contacts.length,
           calls: callLog.length,
-          authorized: authorized.length,
           blocked: blocked.length,
         }}
         sseStatus={sseStatus}
         onLogout={handleLogout}
+        refreshing={refreshing}
+        onRefresh={() => refreshAllContacts()}
+        collapsed={!sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
       />
 
-      <main class="main">{content}</main>
+      <main
+        class="main"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+      >
+        {content}
+      </main>
 
       <CallOverlay
         call={call}
@@ -559,6 +582,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onDecline={() => callRef.current?.hangup()}
         onHangup={() => callRef.current?.hangup()}
         onToggleMute={() => callRef.current?.toggleMute()}
+        onToggleCamera={() => callRef.current?.toggleCamera()}
       />
 
       <Toasts toasts={toasts} onDismiss={dismissToast} />

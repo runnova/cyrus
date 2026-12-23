@@ -1,6 +1,8 @@
 # cyrus-client
 
-A web client for a Cyrus server: contacts, presence, voice calls, authorization and blocking. Built with Preact, Vite, plain JavaScript and vanilla CSS. No TypeScript, no Tailwind.
+A web client for a Cyrus server: contacts, presence, voice and video calls, authorization and blocking.
+
+Live at https://runnova.github.io/cyrus/. Built with Preact, Vite, plain JavaScript and vanilla CSS. No TypeScript, no Tailwind.
 
 The server it was built against lives in a separate repo (`../Runnova Cyrus/cyrus-server`). Nothing here depends on that folder; the client just talks to whatever server URL you give it on the login screen.
 
@@ -28,8 +30,8 @@ Browsers only allow microphone access on `https` or `localhost`, so for calling 
 - **Live connection**: the server's `/events` SSE stream is read with `fetch` so the `Authorization` header can be sent. An open stream keeps you `ONLINE`; events drive invites, signaling and disconnects.
 - **Contacts**: saved in your own Cyrus key space as JSON chunks under `contacts/0`, `contacts/1`, … (500 byte value cap per key), so the list follows the account. Avatar and display name are cached locally and refreshed from `GET /users/{username}` on load, every two minutes while the tab is visible, and after a call starts or ends.
 - **Presence**: online / away / offline plus a short text, editable on the profile page.
-- **Calls**: one-to-one voice over WebRTC, with the Cyrus server passing the offer, answer and ICE candidates as `signal` events. Calls go through the call card in the bottom right corner (accept, decline, mute, hang up). Call history is local to the browser (`cyrus.calllog`).
-- **Authorization**: people you've let in are managed from the Authorized page or a contact card. Calling someone requires that they have authorized you.
+- **Calls**: one-to-one voice and video over WebRTC (video calls get remote video full screen, a local preview and a camera toggle), with the Cyrus server passing the offer, answer and ICE candidates as `signal` events. Calls go through the call card in the bottom right corner (accept, decline, mute, hang up). Call history is local to the browser (`cyrus.calllog`).
+- **Authorization**: people you've let in are managed from a contact card. Calling someone requires that they have authorized you.
 - **Blocking**: blocking someone also removes them from your authorized list and cuts any connection. The Blocked page lists and unblocks.
 - **Profile**: display name, avatar URL, banner URL, accent color (recolors the shell), presence status and text. Stored as `profile/*` keys on the server.
 
@@ -57,6 +59,6 @@ src/
   call.js            WebRTC peer connection + signaling state machine
   format.js          small formatting/validation helpers
   components/        AuthScreen, Workspace, Sidebar, Avatar, CallOverlay, Toasts
-  pages/             Contacts, Calls, Authorized, Blocked, Profile
+  pages/             Contacts, Calls, Blocked, Profile
   styles/            base, auth, shell, pages, call
 ```

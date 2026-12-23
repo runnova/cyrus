@@ -1,15 +1,17 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import Avatar from '../components/Avatar.jsx'
-import { presenceWord, sameName } from '../format.js'
+import { sameName, safeImageUrl } from '../format.js'
 import {
-  RefreshCw,
   UserPlus,
+  Plus,
   Phone,
+  Video,
   ShieldCheck,
   Shield,
   Ban,
   Trash2,
   Search,
+  EllipsisVertical,
 } from 'lucide-preact'
 
 function ContactCard({
@@ -19,6 +21,7 @@ function ContactCard({
   isBlocked,
   callActive,
   onCall,
+  onVideoCall,
   onAuthorize,
   onUnauthorize,
   onBlock,
@@ -28,100 +31,154 @@ function ContactCard({
   const displayName = profile?.display_name || username
   const presence = profile?.presence
   const status = presence?.status || 'OFFLINE'
+  const banner = safeImageUrl(profile?.banner)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+
+    function onPointerDown(event) {
+      if (menuRef.current && !menuRef.current.contains(event.target)) setMenuOpen(false)
+    }
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  function run(action) {
+    setMenuOpen(false)
+    action(username)
+  }
 
   return (
-    <article class={`contact-card ${isBlocked ? 'is-blocked' : ''}`}>
-      <Avatar profile={profile} username={username} />
+    <article class={`contact-card ${isBlocked ? 'is-blocked' : ''} ${banner ? 'has-banner' : ''}`}>
+      {banner && (
+        <div
+          class="contact-banner"
+          style={{ backgroundImage: `url("${banner.replace(/"/g, '%22')}")` }}
+        />
+      )}
 
-      <div class="contact-main">
-        <div class="contact-title">
-          <strong>{displayName}</strong>
-          <span class="handle">@{username}</span>
+      <div class="contact-row">
+        <Avatar
+          profile={profile}
+          username={username}
+          status={profile ? status : undefined}
+        />
+
+        <div class="contact-main">
+          <div class="contact-title">
+            <strong>{displayName}</strong>
+            <span class="handle">@{username}</span>
+          </div>
+          <div class="contact-sub">
+            {!profile && <span class="muted">not refreshed yet</span>}
+            {presence?.text && <span class="presence-text">“{presence.text}”</span>}
+            {(isAuthorized == false) && <span class="tag tag-bad">unauthorized</span>}
+            {isBlocked && <span class="tag tag-bad">blocked</span>}
+          </div>
         </div>
-        <div class="contact-sub">
-          {profile ? (
-            <span class={`status-chip status-${status}`}>
-              <span class="dot" />
-              {presenceWord(status)}
-            </span>
+
+        <div class="contact-actions">
+          <button
+            type="button"
+            class="btn primary small callbtn"
+            disabled={callActive || isBlocked}
+            onClick={() => onCall(username)}
+            title={isBlocked ? 'Unblock to call' : `Call ${username}`}
+          >
+            <Phone size={15} />
+          </button>
+
+          <button
+            type="button"
+            class="btn ghost small callbtn"
+            disabled={callActive || isBlocked}
+            onClick={() => onVideoCall(username)}
+            title={isBlocked ? 'Unblock to call' : `Video call ${username}`}
+          >
+            <Video size={15} />
+          </button>
+
+          {isAuthorized ? (
+            <button
+              type="button"
+              class="btn on small"
+              onClick={() => onUnauthorize(username)}
+              title="They can call you right now. Click to revoke."
+            >
+              <ShieldCheck size={15} />
+            </button>
           ) : (
-            <span class="status-chip status-unknown">
-              <span class="dot" />
-              not refreshed yet
-            </span>
+            <button
+              type="button"
+              class="btn ghost small"
+              disabled={isBlocked}
+              onClick={() => onAuthorize(username)}
+              title={isBlocked ? 'Unblock first' : `Allow ${username} to connect to you`}
+            >
+              <Shield size={15} />
+            </button>
           )}
-          {presence?.text && <span class="presence-text">“{presence.text}”</span>}
-          {isAuthorized && <span class="tag tag-good">authorized</span>}
-          {isBlocked && <span class="tag tag-bad">blocked</span>}
+
+          <div class="menu-wrap" ref={menuRef}>
+            <button
+              type="button"
+              class="btn ghost small icon-only"
+              onClick={() => setMenuOpen((open) => !open)}
+              title="More actions"
+              aria-label={`More actions for ${username}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+            >
+              <EllipsisVertical size={15} />
+            </button>
+
+            {menuOpen && (
+              <div class="menu" role="menu">
+                {isBlocked ? (
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitem"
+                    onClick={() => run(onUnblock)}
+                  >
+                    <Ban size={15} />
+                    Unblock
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    class="menu-item danger"
+                    role="menuitem"
+                    onClick={() => run(onBlock)}
+                  >
+                    <Ban size={15} />
+                    Block
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  class="menu-item danger"
+                  role="menuitem"
+                  onClick={() => run(onRemove)}
+                >
+                  <Trash2 size={15} />
+                  Remove contact
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-
-      <div class="contact-actions">
-        <button
-          type="button"
-          class="btn primary small"
-          disabled={callActive || isBlocked}
-          onClick={() => onCall(username)}
-          title={isBlocked ? 'Unblock to call' : `Call ${username}`}
-        >
-          <Phone size={15} />
-          Call
-        </button>
-
-        {isAuthorized ? (
-          <button
-            type="button"
-            class="btn on small"
-            onClick={() => onUnauthorize(username)}
-            title="They can call you right now. Click to revoke."
-          >
-            <ShieldCheck size={15} />
-            Authorized
-          </button>
-        ) : (
-          <button
-            type="button"
-            class="btn ghost small"
-            disabled={isBlocked}
-            onClick={() => onAuthorize(username)}
-            title={isBlocked ? 'Unblock first' : `Allow ${username} to connect to you`}
-          >
-            <Shield size={15} />
-            Authorize
-          </button>
-        )}
-
-        {isBlocked ? (
-          <button
-            type="button"
-            class="btn danger-on small"
-            onClick={() => onUnblock(username)}
-            title="Stop blocking them"
-          >
-            <Ban size={15} />
-            Blocked
-          </button>
-        ) : (
-          <button
-            type="button"
-            class="btn ghost small"
-            onClick={() => onBlock(username)}
-            title={`Block ${username}`}
-          >
-            <Ban size={15} />
-            Block
-          </button>
-        )}
-
-        <button
-          type="button"
-          class="btn ghost small icon-only danger"
-          onClick={() => onRemove(username)}
-          title="Remove contact"
-          aria-label={`Remove ${username}`}
-        >
-          <Trash2 size={15} />
-        </button>
       </div>
     </article>
   )
@@ -133,11 +190,10 @@ export default function ContactsPage({
   authorized,
   blocked,
   callActive,
-  refreshing,
-  onRefresh,
   onAdd,
   onRemove,
   onCall,
+  onVideoCall,
   onAuthorize,
   onUnauthorize,
   onBlock,
@@ -169,27 +225,6 @@ export default function ContactsPage({
 
   return (
     <section class="page">
-      <header class="page-head">
-        <div>
-          <h1>Contacts</h1>
-          <p class="muted">
-            Your address book, saved in your Cyrus keys. Calling also needs you on their authorized list.
-          </p>
-        </div>
-        <div class="head-actions">
-          <button
-            type="button"
-            class="btn ghost"
-            onClick={onRefresh}
-            disabled={refreshing || !contacts.length}
-            title="Refresh everyone's presence"
-          >
-            <RefreshCw size={16} />
-            {refreshing ? 'Refreshing…' : 'Refresh presence'}
-          </button>
-        </div>
-      </header>
-
       <form class="add-row" onSubmit={submit}>
         <div class="input-icon">
           <UserPlus size={16} />
@@ -200,10 +235,16 @@ export default function ContactsPage({
             spellcheck={false}
             autocomplete="off"
           />
+          <button
+            class={`btn primary small icon-only ${busy ? 'is-busy' : ''}`}
+            type="submit"
+            disabled={busy || !name.trim()}
+            title="Add contact"
+            aria-label="Add contact"
+          >
+            <Plus size={16} />
+          </button>
         </div>
-        <button class="btn primary" type="submit" disabled={busy || !name.trim()}>
-          {busy ? 'Adding…' : 'Add contact'}
-        </button>
       </form>
 
       {contacts.length > 4 && (
@@ -241,6 +282,7 @@ export default function ContactsPage({
               isBlocked={blocked.some((entry) => sameName(entry, username))}
               callActive={callActive}
               onCall={onCall}
+              onVideoCall={onVideoCall}
               onAuthorize={onAuthorize}
               onUnauthorize={onUnauthorize}
               onBlock={onBlock}

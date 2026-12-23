@@ -37,7 +37,6 @@ export function saveSession(session) {
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session))
   } catch {
-    // storage may be unavailable; the session still works for this tab
   }
 }
 
@@ -45,7 +44,6 @@ export function clearSession() {
   try {
     localStorage.removeItem(SESSION_KEY)
   } catch {
-    // ignore
   }
 }
 
@@ -63,7 +61,6 @@ export function saveCallLog(entries) {
   try {
     localStorage.setItem(CALLLOG_KEY, JSON.stringify(entries.slice(0, 50)))
   } catch {
-    // ignore
   }
 }
 
@@ -81,6 +78,5 @@ export function saveProfileCache(server, profiles) {
   try {
     localStorage.setItem(`cyrus.profiles.${server}`, JSON.stringify(profiles))
   } catch {
-    // ignore
   }
 }

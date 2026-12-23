@@ -16,20 +16,12 @@ function outcomeText(entry) {
 export default function CallsPage({ call, callLog, profiles, onClear }) {
   return (
     <section class="page">
-      <header class="page-head">
-        <div>
-          <h1>Calls</h1>
-          <p class="muted">
-            Voice calls run peer to peer over WebRTC; the Cyrus server only passes the signaling.
-          </p>
-        </div>
-        <div class="head-actions">
-          <button class="btn ghost" type="button" onClick={onClear} disabled={!callLog.length}>
-            <Trash2 size={16} />
-            Clear history
-          </button>
-        </div>
-      </header>
+      <div class="row-actions">
+        <button class="btn ghost" type="button" onClick={onClear} disabled={!callLog.length}>
+          <Trash2 size={16} />
+          Clear history
+        </button>
+      </div>
 
       {call && (
         <div class="live-note">
