@@ -26,25 +26,6 @@ The server address is a field on the login screen and defaults to `http://localh
 
 Browsers only allow microphone access on `https` or `localhost`, so for calling either use the dev server on localhost or put the built app behind TLS.
 
-## What it does
-
-- **Accounts**: register, log in, log out. The session lives in `localStorage` (`cyrus.session`) and drops itself when the token expires.
-- **Live connection**: the server's `/events` SSE stream is read with `fetch` so the `Authorization` header can be sent. An open stream keeps you `ONLINE`; events drive invites, signaling and disconnects.
-- **Contacts**: saved in your own Cyrus key space as JSON chunks under `contacts/0`, `contacts/1`, … (500 byte value cap per key), so the list follows the account. Avatar and display name are cached locally and refreshed from `GET /users/{username}` on load, every two minutes while the tab is visible, and after a call starts or ends.
-- **Presence**: online / away / offline plus a short text, editable on the profile page.
-- **Calls**: one-to-one voice and video over WebRTC (video calls get remote video full screen, a local preview and a camera toggle), with the Cyrus server passing the offer, answer and ICE candidates as `signal` events. Calls go through the call card in the bottom right corner (accept, decline, mute, hang up). Call history is local to the browser (`cyrus.calllog`).
-- **Authorization**: people you've let in are managed from a contact card. Calling someone requires that they have authorized you.
-- **Blocking**: blocking someone also removes them from your authorized list and cuts any connection. The Blocked page lists and unblocks.
-- **Profile**: display name, avatar URL, banner URL, accent color (recolors the shell), presence status and text. Stored as `profile/*` keys on the server.
-
-## Things worth knowing
-
-- The server allows one pending or accepted connection per user, so a second call on either side fails as busy. If an invite arrives while you're busy the client removes it on the server straight away.
-- Declining an invite uses `DELETE /connections/{id}` instead of `/reject/{id}`: `/reject` sends no event to the caller, but a delete does, so the caller sees the ring stop.
-- The server has no endpoint to list connections. If the tab reloads mid-call the call is lost (the other side gets `disconnected`), and the call log is only what this browser saw.
-- `user_lists/authorized` and `user_lists/blocked` are read-only in the key API; the client only changes them through `/authorize` and `/block`.
-- The server rate limits per user (for example 25 calls an hour to `/connect`, 30 a minute to `/users/{username}`). Repeated errors will show up as toasts; a long enough cooldown suspends the account's requests until the server restarts.
-
 ## Layout
 
 ```
