@@ -14,11 +14,21 @@ function encodeKeyPath(path) {
   return path.split('/').map(encodeURIComponent).join('/')
 }
 
+export function ngrokHeaders(server) {
+  try {
+    const host = new URL(server).hostname
+    if (/\.ngrok(?:-free)?\.(?:dev|app|io)$/i.test(host)) return { 'ngrok-skip-browser-warning': '1' }
+  } catch {
+  }
+  return {}
+}
+
 export function createApi(server, token) {
   const base = trimServer(server)
+  const hostHeaders = ngrokHeaders(base)
 
   async function request(method, path, body, options = {}) {
-    const headers = {}
+    const headers = { ...hostHeaders }
     if (token) headers.Authorization = `Bearer ${token}`
 
     let payload

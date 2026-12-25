@@ -1,3 +1,5 @@
+import { ngrokHeaders } from './api.js'
+
 const DEFAULT_RETRY_MS = 3000
 
 export function connectEvents({ server, token, onEvent, onStatus, lastEventId }) {
@@ -8,6 +10,7 @@ export function connectEvents({ server, token, onEvent, onStatus, lastEventId })
   let since = lastEventId === null || lastEventId === undefined || lastEventId === '' ? null : String(lastEventId)
 
   const base = String(server || '').replace(/\/+$/, '')
+  const hostHeaders = ngrokHeaders(base)
 
   const wait = (ms) =>
     new Promise((resolve) => {
@@ -21,6 +24,7 @@ export function connectEvents({ server, token, onEvent, onStatus, lastEventId })
         onStatus('connecting')
         const res = await fetch(`${base}/events${since ? `?since=${encodeURIComponent(since)}` : ''}`, {
           headers: {
+            ...hostHeaders,
             Authorization: `Bearer ${token}`,
             Accept: 'text/event-stream',
           },
