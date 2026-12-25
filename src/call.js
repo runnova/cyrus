@@ -7,12 +7,15 @@ export const ICE_SERVERS = [
   },
 ]
 
-function cameraConstraints() {
+function cameraConstraints(deviceId) {
+  if (deviceId) {
+    return { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+  }
   return { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
 }
 
-function getCameraStream() {
-  return navigator.mediaDevices.getUserMedia({ video: cameraConstraints() })
+function getCameraStream(deviceId) {
+  return navigator.mediaDevices.getUserMedia({ video: cameraConstraints(deviceId) })
 }
 
 function getDisplayStream() {
@@ -188,6 +191,82 @@ export class CallManager {
     } catch (err) {
       this.onError(callErrorText(err, call.peer))
     }
+  }
+
+  async cycleCamera() {
+    const call = this.call
+    if (!call || !this.pc || !this.localStream || call.screenOn) return
+
+    const track = this.localStream.getVideoTracks()[0]
+    if (!track) {
+      await this.toggleCamera()
+      return
+    }
+    if (!track.enabled) {
+      track.enabled = true
+      this.update({ cameraOn: true })
+      this.sendVideoState(true)
+      return
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return
+
+    let devices
+    try {
+      devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'videoinput')
+    } catch (err) {
+      this.onError(callErrorText(err, call.peer))
+      return
+    }
+    if (devices.length < 2) {
+      this.onError('No other camera found.')
+      return
+    }
+
+    const current = track.getSettings ? track.getSettings().deviceId : null
+    const index = devices.findIndex((device) => device.deviceId === current)
+    const next = devices[(index + 1) % devices.length]
+    if (!next || next.deviceId === current) return
+
+    let stream
+    try {
+      stream = await getCameraStream(next.deviceId)
+    } catch (err) {
+      this.onError(callErrorText(err, call.peer))
+      return
+    }
+
+    if (
+      !this.call ||
+      this.call.id !== call.id ||
+      !this.pc ||
+      !this.localStream ||
+      this.localStream.getVideoTracks()[0] !== track
+    ) {
+      for (const t of stream.getTracks()) t.stop()
+      return
+    }
+
+    const fresh = stream.getVideoTracks()[0]
+    if (!fresh) return
+    try {
+      const sender = this.videoSender()
+      if (sender) {
+        await sender.replaceTrack(fresh)
+      } else {
+        this.videoSenderRef = this.pc.addTrack(fresh, this.localStream)
+        await this.negotiate()
+      }
+    } catch (err) {
+      fresh.stop()
+      this.onError(callErrorText(err, call.peer))
+      return
+    }
+
+    this.localStream.removeTrack(track)
+    track.stop()
+    this.localStream.addTrack(fresh)
+    this.update({ cameraOn: true, cameraId: next.deviceId })
+    this.sendVideoState(true)
   }
 
   async toggleScreen() {

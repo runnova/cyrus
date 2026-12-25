@@ -7,6 +7,9 @@ function pillSummary(snapshot) {
   if (!snapshot.session && snapshot.incoming) {
     return snapshot.incoming.accepting ? 'Connecting…' : 'Wants to send files'
   }
+  if (!snapshot.session && snapshot.resume) {
+    return snapshot.resume.reconnecting ? 'Reconnecting…' : 'Transfer interrupted'
+  }
   const session = snapshot.session
   const t = snapshot.out?.status === 'sending' ? snapshot.out : snapshot.in?.status !== 'done' ? snapshot.in : snapshot.out
   if (!session) return ''
@@ -27,8 +30,8 @@ function pillSummary(snapshot) {
 export default function TransferDialog(props) {
   const { snapshot, onClose } = props
   const [minimized, setMinimized] = useState(false)
-  const active = Boolean(snapshot.session || snapshot.incoming)
-  const sessionId = snapshot.session?.id || snapshot.incoming?.id || null
+  const active = Boolean(snapshot.session || snapshot.incoming || snapshot.resume)
+  const sessionId = snapshot.session?.id || snapshot.incoming?.id || snapshot.resume?.peer || null
 
   useEffect(() => {
     setMinimized(false)
@@ -47,7 +50,7 @@ export default function TransferDialog(props) {
           aria-label="Open transfer dialog"
         >
           <span class="xfer-ellipsis">
-            <strong>{snapshot.session?.peer || snapshot.incoming?.peer}</strong>
+            <strong>{snapshot.session?.peer || snapshot.incoming?.peer || snapshot.resume?.peer}</strong>
           </span>
           <span class="muted xfer-ellipsis">{pillSummary(snapshot)}</span>
         </button>

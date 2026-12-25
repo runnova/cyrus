@@ -609,6 +609,8 @@ export default function Workspace({ session, onLogout, onExpire }) {
     },
     onClose: () => transferRef.current?.close(),
     onDownloadPending: (file) => transferRef.current?.downloadPending(file),
+    onResume: () => transferRef.current?.resume(),
+    onDiscardResume: () => transferRef.current?.discardResume(),
   }
 
   let content
@@ -700,7 +702,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
           contacts: contacts.length,
           calls: callLog.length,
           transfers:
-            (transfer.session ? 1 : 0) + transfer.pending.length + (transfer.incoming ? 1 : 0),
+            (transfer.session ? 1 : 0) +
+            transfer.pending.length +
+            (transfer.incoming ? 1 : 0) +
+            (transfer.resume ? 1 : 0),
           blocked: blocked.length,
         }}
         sseStatus={sseStatus}
@@ -729,6 +734,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onToggleMute={() => callRef.current?.toggleMute()}
         onToggleCamera={() => callRef.current?.toggleCamera()}
         onToggleScreen={() => callRef.current?.toggleScreen()}
+        onCycleCamera={() => callRef.current?.cycleCamera()}
       />
 
       <TransferDialog snapshot={transfer} {...transferHandlers} />

@@ -7,6 +7,8 @@ import { list, readFile, remove } from './vfs.js'
 export const INTENT_KEY = 'public/transfer'
 const INTENT_FRESH_MS = 90_000
 const INVITE_TIMEOUT_MS = 45_000
+const RESUME_ATTEMPTS = 3
+const RESUME_DELAYS = [1500, 4000, 10000]
 
 function parseIntent(value) {
   let data = value
@@ -62,6 +64,8 @@ export class TransferManager {
     this.pending = []
     this.error = null
     this.timer = null
+    this.resumeState = null
+    this.resumeTimer = null
     this.disposed = false
 
     this.refreshPending()
@@ -88,6 +92,18 @@ export class TransferManager {
         : null,
       pending: this.pending,
       queued: this.queue.length,
+      resume: this.resumeState
+        ? {
+            peer: this.resumeState.peer,
+            out: this.resumeState.out
+              ? { name: this.resumeState.out.name, size: this.resumeState.out.size, acked: this.resumeState.out.acked }
+              : null,
+            in: this.resumeState.in
+              ? { name: this.resumeState.in.name, size: this.resumeState.in.size, received: this.resumeState.in.received }
+              : null,
+            reconnecting: Boolean(this.resumeTimer),
+          }
+        : null,
       error: this.error,
     }
   }
@@ -127,6 +143,16 @@ export class TransferManager {
       (xfer) => this.onTransferChange(session, xfer),
       (err) => this.setError(err?.message || 'Transfer failed'),
     )
+
+    if (this.resumeState && this.resumeState.peer.toLowerCase() === String(peer).toLowerCase()) {
+      const resumed = this.resumeState
+      this.resumeState = null
+      clearTimeout(this.resumeTimer)
+      this.resumeTimer = null
+      this.transfer.restore(resumed)
+      if (resumed.queue?.length) this.queue = [...resumed.queue, ...this.queue]
+    }
+
     this.emit()
     return session
   }
@@ -182,7 +208,7 @@ export class TransferManager {
     this.timer = setTimeout(() => {
       this.timer = null
       if (this.session !== session || session.state !== 'waiting') return
-      this.endSession(`${session.peer} didn't answer the transfer request.`)
+      this.endSession(`${session.peer} didn't answer the transfer request.`, { keep: true, auto: false })
     }, INVITE_TIMEOUT_MS)
   }
 
@@ -191,9 +217,16 @@ export class TransferManager {
       this.api.reject(id).catch(() => {})
       return false
     }
+    const resuming = Boolean(
+      this.resumeState && this.resumeState.in && this.resumeState.peer.toLowerCase() === String(peer).toLowerCase(),
+    )
     this.incoming = { id, peer, code: null, accepting: false }
     this.error = null
     this.emit()
+    if (resuming) {
+      this.acceptIncoming()
+      return false
+    }
     return true
   }
 
@@ -259,7 +292,7 @@ export class TransferManager {
       }
       if (this.session && id === this.session.id) {
         const busy = this.session.state === 'connected' || Boolean(this.xfer.out || this.xfer.in)
-        this.endSession(busy ? 'The other side disconnected.' : null, { disconnect: false })
+        this.endSession(busy ? 'The other side disconnected.' : null, { disconnect: false, keep: busy })
       }
     }
   }
@@ -267,11 +300,16 @@ export class TransferManager {
   onSessionState(session, state) {
     if (this.session !== session) return
     if (state === 'failed' || state === 'closed') {
-      this.endSession('The connection failed.', { disconnect: state === 'failed' })
+      this.endSession('The connection failed.', { disconnect: state === 'failed', keep: true })
       return
     }
     this.emit()
-    if (state === 'connected') this.maybeOfferNext()
+    if (state === 'connected') {
+      this.transfer?.onConnected()
+      this.maybeOfferNext()
+    } else {
+      this.transfer?.wakeSend()
+    }
   }
 
   onTransferChange(session, xfer) {
@@ -307,13 +345,14 @@ export class TransferManager {
   close() {
     if (this.incoming) this.declineIncoming()
     if (this.session) this.endSession(null)
+    this.discardResume()
     if (this.error) {
       this.error = null
       this.emit()
     }
   }
 
-  endSession(message, { disconnect = true } = {}) {
+  endSession(message, { disconnect = true, keep = false, auto = true } = {}) {
     const session = this.session
     if (!session) return
     const host = session.role === 'host'
@@ -323,6 +362,22 @@ export class TransferManager {
     this.transfer = null
     clearTimeout(this.timer)
     this.timer = null
+
+    let stashed = false
+    if (keep && transfer?.hasProgress()) {
+      const { out, in: inc } = transfer.suspend()
+      if (out || inc) {
+        const same = this.resumeState && this.resumeState.peer.toLowerCase() === session.peer.toLowerCase() ? this.resumeState : null
+        this.resumeState = {
+          peer: session.peer,
+          attempts: 0,
+          out: out || same?.out || null,
+          in: inc || same?.in || null,
+          queue: [...(same?.queue || []), ...this.queue],
+        }
+        stashed = true
+      }
+    }
 
     session.close({ disconnect })
     try {
@@ -335,12 +390,88 @@ export class TransferManager {
     if (host) this.clearIntent()
     this.refreshPending()
 
+    if (stashed) {
+      this.error = null
+      this.emit()
+      if (auto) this.scheduleResume()
+      else if (message) this.setError(message)
+      return
+    }
+
     if (message) {
       this.setError(message)
     } else {
       this.error = null
       this.emit()
     }
+  }
+
+  scheduleResume() {
+    const r = this.resumeState
+    if (!r || !r.out || this.session || this.resumeTimer || this.disposed) return
+    const attempts = r.attempts || 0
+    if (attempts >= RESUME_ATTEMPTS) {
+      this.setError(`${r.peer} disconnected. Resume the transfer when they're back.`)
+      return
+    }
+    r.attempts = attempts + 1
+    const delay = RESUME_DELAYS[Math.min(attempts, RESUME_DELAYS.length - 1)]
+    this.resumeTimer = setTimeout(() => {
+      this.resumeTimer = null
+      this.resumeNow()
+    }, delay)
+    this.emit()
+  }
+
+  async resume() {
+    const r = this.resumeState
+    if (!r || !r.out || this.session || this.incoming || this.disposed) return
+    clearTimeout(this.resumeTimer)
+    this.resumeTimer = null
+    await this.resumeNow()
+  }
+
+  async resumeNow() {
+    const r = this.resumeState
+    if (!r || !r.out || this.session || this.incoming || this.disposed) return
+    const peer = r.peer
+    this.error = null
+    try {
+      await this.api.putKey(INTENT_KEY, { v: 1, at: Date.now() })
+    } catch {
+    }
+    let res
+    try {
+      res = await this.api.connect(peer)
+    } catch (err) {
+      if (this.disposed) return
+      if (err?.status === 409 || err?.status === 429 || !err?.status || err?.status >= 500) {
+        this.scheduleResume()
+        return
+      }
+      this.clearIntent()
+      this.setError(transferErrorText(err, peer))
+      return
+    }
+    if (this.disposed || !this.resumeState || this.session) {
+      this.api.disconnect(res.connection_id).catch(() => {})
+      return
+    }
+    const session = this.attachSession({ id: res.connection_id, peer, role: 'host' })
+    this.armInviteTimeout(session)
+  }
+
+  discardResume() {
+    clearTimeout(this.resumeTimer)
+    this.resumeTimer = null
+    const r = this.resumeState
+    if (!r) return
+    this.resumeState = null
+    try {
+      r.in?.writer?.abort?.().catch(() => {})
+    } catch {
+    }
+    this.emit()
   }
 
   clearIntent() {
@@ -387,6 +518,16 @@ export class TransferManager {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    clearTimeout(this.resumeTimer)
+    this.resumeTimer = null
+    if (this.resumeState) {
+      const r = this.resumeState
+      this.resumeState = null
+      try {
+        r.in?.writer?.abort?.().catch(() => {})
+      } catch {
+      }
+    }
     if (this.incoming) {
       const inc = this.incoming
       this.incoming = null

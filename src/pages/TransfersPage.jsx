@@ -5,6 +5,7 @@ export default function TransfersPage(props) {
   const idle =
     !snapshot.session &&
     !snapshot.incoming &&
+    !snapshot.resume &&
     !snapshot.error &&
     snapshot.pending.length === 0
 

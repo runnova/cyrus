@@ -230,12 +230,27 @@ export default function TransferCard({
   onAddFiles,
   onClose,
   onDownloadPending,
+  onResume,
+  onDiscardResume,
 }) {
   const [dragOver, setDragOver] = useState(false)
   const fileRef = useRef(null)
   const session = snapshot.session
   const incoming = snapshot.incoming
   const connected = session?.state === 'connected'
+  const resume = snapshot.resume
+  let resumeSummary = ''
+  if (resume) {
+    const t = resume.out || resume.in
+    const value = resume.out ? resume.out.acked : resume.in ? resume.in.received : 0
+    const percent = t?.size ? Math.min(100, Math.round((value / t.size) * 100)) : 0
+    const state = resume.reconnecting
+      ? 'Reconnecting…'
+      : resume.out
+        ? 'Transfer interrupted'
+        : `Waiting for ${resume.peer} to pick the transfer back up`
+    resumeSummary = t ? `${state} · ${t.name} · ${percent}%` : state
+  }
 
   function pickFiles(event) {
     // copy before clearing: input.value = '' empties the live FileList in chrome
@@ -295,6 +310,32 @@ export default function TransferCard({
             >
               <X size={15} />
               Decline
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!session && resume && (
+        <div class="xfer-incoming">
+          <div class="xfer-incoming-text">
+            <strong>{resume.peer}</strong>
+            <span class="muted">{resumeSummary}</span>
+          </div>
+          <div class="xfer-actions">
+            {resume.out && (
+              <button
+                type="button"
+                class="btn primary small"
+                disabled={resume.reconnecting}
+                onClick={onResume}
+              >
+                <Play size={15} />
+                {resume.reconnecting ? 'Reconnecting…' : 'Resume'}
+              </button>
+            )}
+            <button type="button" class="btn ghost small" onClick={onDiscardResume}>
+              <X size={15} />
+              Discard
             </button>
           </div>
         </div>

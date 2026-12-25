@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from 'preact/hooks'
 import Avatar from './Avatar.jsx'
 import { formatDuration } from '../format.js'
-import { ChevronDown, MonitorUp, Mic, MicOff, Phone, PhoneOff, ScreenShareOff, Video, VideoOff } from 'lucide-preact'
+import {
+  ChevronDown,
+  MonitorUp,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  ScreenShareOff,
+  SwitchCamera,
+  Video,
+  VideoOff,
+} from 'lucide-preact'
 
 export default function CallOverlay({
   call,
@@ -12,6 +23,7 @@ export default function CallOverlay({
   onToggleMute,
   onToggleCamera,
   onToggleScreen,
+  onCycleCamera,
 }) {
   const [now, setNow] = useState(Date.now())
   const [dismissed, setDismissed] = useState(false)
@@ -52,6 +64,7 @@ export default function CallOverlay({
   const name = (profile && profile.display_name) || call.peer
   const incomingRinging = call.direction === 'incoming' && call.state === 'ringing'
   const cameraLabel = call.cameraOn ? 'Camera off' : 'Camera on'
+  const canCycle = call.state === 'active' && !sharing && Boolean(onCycleCamera)
 
   let status
   if (call.state === 'ringing') {
@@ -160,98 +173,116 @@ export default function CallOverlay({
         <video class="call-remote-video" ref={setRemoteVideo} autoplay playsinline muted />
       )}
 
-      <div class="call-full-person">
-        <Avatar profile={profile} username={call.peer} size="xl" />
-        <strong>{name}</strong>
-        <span class="muted">@{call.peer}</span>
-        <span class="call-status">{status}</span>
-      </div>
+      <header class="call-full-topbar">
+        <div class="call-full-person">
+          <Avatar profile={profile} username={call.peer} size="lg" />
+          <span class="call-person-text">
+            <strong>{name}</strong>
+            <span class="muted">@{call.peer}</span>
+            <span class="call-status">{status}</span>
+          </span>
+        </div>
+        <div class="call-topbar-btns">
+          {canCycle && (
+            <button
+              type="button"
+              class="call-bar-btn"
+              onClick={onCycleCamera}
+              title="Switch camera"
+              aria-label="Switch camera"
+            >
+              <SwitchCamera size={20} />
+            </button>
+          )}
+          <button
+            type="button"
+            class="call-bar-btn"
+            onClick={() => setDismissed(true)}
+            title="Minimize call"
+            aria-label="Minimize call"
+          >
+            <ChevronDown size={20} />
+          </button>
+        </div>
+      </header>
 
       {showLocal && (
         <video class={`call-local-video ${sharing ? 'is-screen' : ''}`} ref={setLocalVideo} autoplay playsinline muted />
       )}
 
-      <div class="call-full-actions">
-        {incomingRinging ? (
-          <>
-            <button type="button" class="call-action decline" onClick={onDecline}>
-              <span class="call-action-icon">
-                <PhoneOff size={26} />
-              </span>
-              <span class="call-action-label">Decline</span>
-            </button>
-            <button type="button" class="call-action accept" onClick={onAccept}>
-              <span class="call-action-icon">
-                <Phone size={26} />
-              </span>
-              <span class="call-action-label">Accept</span>
-            </button>
-          </>
-        ) : call.state === 'active' ? (
-          <>
-            <button
-              type="button"
-              class={`call-action ${call.muted ? 'muted-on' : ''}`}
-              onClick={onToggleMute}
-            >
-              <span class="call-action-icon">
-                {call.muted ? <MicOff size={26} /> : <Mic size={26} />}
-              </span>
-              <span class="call-action-label">{call.muted ? 'Unmute' : 'Mute'}</span>
-            </button>
-            {sharing ? (
-              <button type="button" class="call-action" onClick={onToggleScreen}>
+      <footer class="call-full-bottombar">
+        <div class="call-full-actions">
+          {incomingRinging ? (
+            <>
+              <button type="button" class="call-action decline" onClick={onDecline}>
                 <span class="call-action-icon">
-                  <ScreenShareOff size={26} />
+                  <PhoneOff size={26} />
                 </span>
-                <span class="call-action-label">Stop share</span>
+                <span class="call-action-label">Decline</span>
               </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  class={`call-action ${showLocal ? '' : 'muted-on'}`}
-                  onClick={onToggleCamera}
-                >
+              <button type="button" class="call-action accept" onClick={onAccept}>
+                <span class="call-action-icon">
+                  <Phone size={26} />
+                </span>
+                <span class="call-action-label">Accept</span>
+              </button>
+            </>
+          ) : call.state === 'active' ? (
+            <>
+              <button
+                type="button"
+                class={`call-action ${call.muted ? 'muted-on' : ''}`}
+                onClick={onToggleMute}
+              >
+                <span class="call-action-icon">
+                  {call.muted ? <MicOff size={26} /> : <Mic size={26} />}
+                </span>
+                <span class="call-action-label">{call.muted ? 'Unmute' : 'Mute'}</span>
+              </button>
+              {sharing ? (
+                <button type="button" class="call-action" onClick={onToggleScreen}>
                   <span class="call-action-icon">
-                    {showLocal ? <Video size={26} /> : <VideoOff size={26} />}
+                    <ScreenShareOff size={26} />
                   </span>
-                  <span class="call-action-label">{cameraLabel}</span>
+                  <span class="call-action-label">Stop share</span>
                 </button>
-                <button type="button" class="call-action muted-on" onClick={onToggleScreen}>
-                  <span class="call-action-icon">
-                    <MonitorUp size={26} />
-                  </span>
-                  <span class="call-action-label">Share</span>
-                </button>
-              </>
-            )}
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    class={`call-action ${showLocal ? '' : 'muted-on'}`}
+                    onClick={onToggleCamera}
+                  >
+                    <span class="call-action-icon">
+                      {showLocal ? <Video size={26} /> : <VideoOff size={26} />}
+                    </span>
+                    <span class="call-action-label">{cameraLabel}</span>
+                  </button>
+                  <button type="button" class="call-action muted-on" onClick={onToggleScreen}>
+                    <span class="call-action-icon">
+                      <MonitorUp size={26} />
+                    </span>
+                    <span class="call-action-label">Share</span>
+                  </button>
+                </>
+              )}
+              <button type="button" class="call-action decline" onClick={onHangup}>
+                <span class="call-action-icon">
+                  <PhoneOff size={26} />
+                </span>
+                <span class="call-action-label">End</span>
+              </button>
+            </>
+          ) : (
             <button type="button" class="call-action decline" onClick={onHangup}>
               <span class="call-action-icon">
                 <PhoneOff size={26} />
               </span>
-              <span class="call-action-label">End</span>
+              <span class="call-action-label">Cancel</span>
             </button>
-          </>
-        ) : (
-          <button type="button" class="call-action decline" onClick={onHangup}>
-            <span class="call-action-icon">
-              <PhoneOff size={26} />
-            </span>
-            <span class="call-action-label">Cancel</span>
-          </button>
-        )}
-      </div>
-
-      <button
-        type="button"
-        class="call-dismiss"
-        onClick={() => setDismissed(true)}
-        title="Minimize call"
-      >
-        <ChevronDown size={18} />
-        Dismiss
-      </button>
+          )}
+        </div>
+      </footer>
     </div>
   )
 }
