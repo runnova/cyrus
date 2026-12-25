@@ -89,3 +89,98 @@ export function saveProfileCache(server, profiles) {
   } catch {
   }
 }
+
+function fingerprint(value) {
+  let hash = 5381
+  const text = String(value || '')
+  for (let index = 0; index < text.length; index++) {
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0
+  }
+  return hash.toString(36)
+}
+
+function stringList(value) {
+  return Array.isArray(value) ? value.filter((name) => typeof name === 'string' && name) : []
+}
+
+export function loadWorkspaceCache(server, token) {
+  try {
+    const raw = localStorage.getItem(`cyrus.workspace.${server}`)
+    if (!raw) return null
+    const cached = JSON.parse(raw)
+    if (!cached || cached.tk !== fingerprint(token)) return null
+    if (!cached.me || typeof cached.me.username !== 'string') return null
+    return {
+      me: cached.me,
+      contacts: stringList(cached.contacts),
+      authorized: stringList(cached.authorized),
+      blocked: stringList(cached.blocked),
+      at: Number(cached.at) || 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveWorkspaceCache(server, token, data) {
+  if (!data || !data.me) return
+  try {
+    localStorage.setItem(
+      `cyrus.workspace.${server}`,
+      JSON.stringify({
+        tk: fingerprint(token),
+        at: Date.now(),
+        me: data.me,
+        contacts: stringList(data.contacts),
+        authorized: stringList(data.authorized),
+        blocked: stringList(data.blocked),
+      }),
+    )
+  } catch {
+  }
+}
+
+export function clearWorkspaceCache(server) {
+  try {
+    localStorage.removeItem(`cyrus.workspace.${server}`)
+  } catch {
+  }
+}
+
+export function loadEventId(server) {
+  try {
+    return localStorage.getItem(`cyrus.events.${server}`) || null
+  } catch {
+    return null
+  }
+}
+
+export function saveEventId(server, id) {
+  if (id === null || id === undefined || id === '') return
+  try {
+    localStorage.setItem(`cyrus.events.${server}`, String(id))
+  } catch {
+  }
+}
+
+export function loadConnection() {
+  try {
+    const raw = sessionStorage.getItem('cyrus.connection')
+    const parsed = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed.id !== 'string' || !parsed.id) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function saveConnection(connection) {
+  try {
+    if (!connection) {
+      sessionStorage.removeItem('cyrus.connection')
+      return
+    }
+    sessionStorage.setItem('cyrus.connection', JSON.stringify(connection))
+  } catch {
+  }
+}

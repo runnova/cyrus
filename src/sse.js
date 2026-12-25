@@ -1,10 +1,11 @@
 const DEFAULT_RETRY_MS = 3000
 
-export function connectEvents({ server, token, onEvent, onStatus }) {
+export function connectEvents({ server, token, onEvent, onStatus, lastEventId }) {
   let stopped = false
   let controller = null
   let retryMs = DEFAULT_RETRY_MS
   let retryTimer = null
+  let since = lastEventId === null || lastEventId === undefined || lastEventId === '' ? null : String(lastEventId)
 
   const base = String(server || '').replace(/\/+$/, '')
 
@@ -18,7 +19,7 @@ export function connectEvents({ server, token, onEvent, onStatus }) {
       controller = new AbortController()
       try {
         onStatus('connecting')
-        const res = await fetch(`${base}/events`, {
+        const res = await fetch(`${base}/events${since ? `?since=${encodeURIComponent(since)}` : ''}`, {
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: 'text/event-stream',
@@ -58,6 +59,7 @@ export function connectEvents({ server, token, onEvent, onStatus }) {
             data = null
           }
           if (!stopped) onEvent({ type: name, data, id: lastId })
+          if (lastId !== null) since = lastId
           eventName = null
           dataLines = []
           lastId = null

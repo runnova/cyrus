@@ -3,8 +3,20 @@ import { createApi } from '../api.js'
 import { connectEvents } from '../sse.js'
 import { CallManager } from '../call.js'
 import { TransferManager, readTransferIntent } from '../transfer/manager.js'
-import { decodeContacts, writeContacts } from '../contacts.js'
-import { loadCallLog, saveCallLog, loadProfileCache, saveProfileCache } from '../storage.js'
+import { decodeContacts, writeContacts, chunkContacts } from '../contacts.js'
+import {
+  loadCallLog,
+  saveCallLog,
+  loadProfileCache,
+  saveProfileCache,
+  loadWorkspaceCache,
+  saveWorkspaceCache,
+  clearWorkspaceCache,
+  loadEventId,
+  saveEventId,
+  loadConnection,
+  saveConnection,
+} from '../storage.js'
 import { sameName, validAccent, validUsername } from '../format.js'
 
 import Sidebar from './Sidebar.jsx'
@@ -30,6 +42,10 @@ const EMPTY_TRANSFER = {
 export default function Workspace({ session, onLogout, onExpire }) {
   const apiRef = useRef(null)
   if (!apiRef.current) apiRef.current = createApi(session.server, session.token)
+
+  const cacheRef = useRef(null)
+  if (cacheRef.current === null) cacheRef.current = { data: loadWorkspaceCache(session.server, session.token) }
+  const cached = cacheRef.current.data
 
   const onExpireRef = useRef(onExpire)
   onExpireRef.current = onExpire
@@ -70,22 +86,23 @@ export default function Workspace({ session, onLogout, onExpire }) {
     [failSession, toast],
   )
 
-  const [me, setMe] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [me, setMe] = useState(() => cached?.me || null)
+  const [loading, setLoading] = useState(() => !cached?.me)
   const [loadError, setLoadError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
 
   const [page, setPage] = useState('contacts')
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [contacts, setContacts] = useState([])
-  const contactsRef = useRef([])
-  const contactChunksRef = useRef([])
+  const [contacts, setContacts] = useState(() => cached?.contacts || [])
+  const contactsRef = useRef(contacts)
+  const contactChunksRef = useRef(null)
+  if (contactChunksRef.current === null) contactChunksRef.current = chunkContacts(contacts)
 
   const [profiles, setProfiles] = useState(() => loadProfileCache(session.server))
   const profilesRef = useRef(profiles)
 
-  const [authorized, setAuthorized] = useState([])
-  const [blocked, setBlocked] = useState([])
+  const [authorized, setAuthorized] = useState(() => cached?.authorized || [])
+  const [blocked, setBlocked] = useState(() => cached?.blocked || [])
   const [sseStatus, setSseStatus] = useState('connecting')
   const [refreshing, setRefreshing] = useState(false)
   const [call, setCall] = useState(null)
@@ -94,6 +111,14 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const [transfer, setTransfer] = useState(EMPTY_TRANSFER)
 
   const PAGE_ORDER = ['contacts', 'calls', 'transfers', 'blocked', 'profile']
+
+  const activeConnection = call?.id
+    ? { id: call.id, peer: call.peer, kind: 'call', direction: call.direction }
+    : transfer.session
+      ? { id: transfer.session.id, peer: transfer.session.peer, kind: 'transfer', direction: transfer.session.role }
+      : transfer.incoming
+        ? { id: transfer.incoming.id, peer: transfer.incoming.peer, kind: 'transfer', direction: 'incoming' }
+        : null
 
   const touchStartRef = useRef(null)
 
@@ -181,10 +206,17 @@ export default function Workspace({ session, onLogout, onExpire }) {
     try {
       const fresh = await apiRef.current.me()
       setMe(fresh)
+      if (Array.isArray(fresh?.user_lists?.authorized)) setAuthorized(fresh.user_lists.authorized)
+      if (Array.isArray(fresh?.user_lists?.blocked)) setBlocked(fresh.user_lists.blocked)
     } catch (err) {
       if (err?.status === 401) failSession('Your session expired. Log in again.')
     }
   }, [failSession])
+
+  useEffect(() => {
+    if (!me) return
+    saveWorkspaceCache(session.server, session.token, { me, contacts, authorized, blocked })
+  }, [session.server, session.token, me, contacts, authorized, blocked])
 
   const callRef = useRef(null)
   if (!callRef.current) {
@@ -247,7 +279,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
+    if (!cached) setLoading(true)
     setLoadError(null)
 
     async function load() {
@@ -282,6 +314,11 @@ export default function Workspace({ session, onLogout, onExpire }) {
           failSession('This account is banned.')
           return
         }
+        setLoading(false)
+        if (cached) {
+          report(err, 'Showing saved data until the server answers.')
+          return
+        }
         setLoadError(
           err?.status === 0
             ? `Could not reach ${session.server}. Is the Cyrus server running?`
@@ -295,11 +332,12 @@ export default function Workspace({ session, onLogout, onExpire }) {
     return () => {
       alive = false
     }
-  }, [reloadKey, refreshAllContacts, failSession, session.server])
+  }, [reloadKey, refreshAllContacts, failSession, session.server, cached, report])
 
   const handleEvent = useCallback(
     (evt) => {
       if (!evt || typeof evt.type !== 'string') return
+      if (evt.id) saveEventId(session.server, evt.id)
 
       const manager = callRef.current
       const transfers = transferRef.current
@@ -336,13 +374,25 @@ export default function Workspace({ session, onLogout, onExpire }) {
 
       manager?.handleEvent(evt)
     },
-    [refreshPeer, toast],
+    [refreshPeer, toast, session.server],
   )
+
+  useEffect(() => {
+    const stale = loadConnection()
+    if (!stale) return
+    saveConnection(null)
+    apiRef.current.disconnect(stale.id).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    saveConnection(activeConnection)
+  }, [activeConnection?.id])
 
   useEffect(() => {
     const connection = connectEvents({
       server: session.server,
       token: session.token,
+      lastEventId: loadEventId(session.server),
       onEvent: handleEvent,
       onStatus: (status) => {
         setSseStatus(status)
@@ -530,12 +580,14 @@ export default function Workspace({ session, onLogout, onExpire }) {
       transferRef.current?.dispose()
     } catch {
     }
+    saveConnection(null)
+    clearWorkspaceCache(session.server)
     try {
       await apiRef.current.logout()
     } catch {
     }
     onLogoutRef.current()
-  }, [])
+  }, [session.server])
 
   const dismissToast = useCallback((id) => {
     setToasts((list) => list.filter((entry) => entry.id !== id))
