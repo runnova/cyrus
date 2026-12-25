@@ -2,17 +2,30 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { createApi } from '../api.js'
 import { connectEvents } from '../sse.js'
 import { CallManager } from '../call.js'
+import { TransferManager, readTransferIntent } from '../transfer/manager.js'
 import { decodeContacts, writeContacts } from '../contacts.js'
 import { loadCallLog, saveCallLog, loadProfileCache, saveProfileCache } from '../storage.js'
 import { sameName, validAccent, validUsername } from '../format.js'
 
 import Sidebar from './Sidebar.jsx'
 import CallOverlay from './CallOverlay.jsx'
+import TransferDialog from './TransferDialog.jsx'
 import Toasts from './Toasts.jsx'
 import ContactsPage from '../pages/ContactsPage.jsx'
 import CallsPage from '../pages/CallsPage.jsx'
+import TransfersPage from '../pages/TransfersPage.jsx'
 import BlockedPage from '../pages/BlockedPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
+
+const EMPTY_TRANSFER = {
+  session: null,
+  out: null,
+  in: null,
+  incoming: null,
+  pending: [],
+  queued: 0,
+  error: null,
+}
 
 export default function Workspace({ session, onLogout, onExpire }) {
   const apiRef = useRef(null)
@@ -78,8 +91,9 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const [call, setCall] = useState(null)
   const [callLog, setCallLog] = useState(loadCallLog)
   const [toasts, setToasts] = useState([])
+  const [transfer, setTransfer] = useState(EMPTY_TRANSFER)
 
-  const PAGE_ORDER = ['contacts', 'calls', 'blocked', 'profile']
+  const PAGE_ORDER = ['contacts', 'calls', 'transfers', 'blocked', 'profile']
 
   const touchStartRef = useRef(null)
 
@@ -195,6 +209,40 @@ export default function Workspace({ session, onLogout, onExpire }) {
     }
   }, [])
 
+  const transferRef = useRef(null)
+  if (!transferRef.current) {
+    transferRef.current = new TransferManager({
+      api: apiRef.current,
+      onChange: (snapshot) => setTransfer(snapshot),
+      onError: (text) => toast(text, 'error'),
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      transferRef.current?.dispose()
+    }
+  }, [])
+
+  const transferFileRef = useRef(null)
+  const transferTargetRef = useRef(null)
+
+  const sendFileTo = useCallback((username) => {
+    transferTargetRef.current = username
+    const input = transferFileRef.current
+    if (!input) return
+    input.value = ''
+    input.click()
+  }, [])
+
+  const transferFilePicked = useCallback((event) => {
+    const files = event.currentTarget.files
+    const peer = transferTargetRef.current
+    event.currentTarget.value = ''
+    if (!files || !files.length || !peer) return
+    transferRef.current?.sendFiles(peer, files)
+  }, [])
+
   useEffect(() => {
     let alive = true
     setLoading(true)
@@ -252,11 +300,32 @@ export default function Workspace({ session, onLogout, onExpire }) {
       if (!evt || typeof evt.type !== 'string') return
 
       const manager = callRef.current
+      const transfers = transferRef.current
       const activePeer = manager?.call?.peer
+      const id = evt.data?.connection_id
+
+      if (id && transfers?.ownsConnection(id)) {
+        const peer = transfers.snapshot.session?.peer || transfers.snapshot.incoming?.peer
+        if (peer && (evt.type === 'accepted' || evt.type === 'disconnected')) refreshPeer(peer)
+        transfers.handleEvent(evt)
+        return
+      }
 
       if (evt.type === 'invited' && evt.data?.from) {
-        toast(`${evt.data.from} is calling you`, 'call')
-        refreshPeer(evt.data.from)
+        const from = evt.data.from
+        const inviteId = evt.data.connection_id
+        readTransferIntent(apiRef.current, from).then((intent) => {
+          if (intent && inviteId) {
+            if (transfers?.receiveInvite({ id: inviteId, peer: from })) {
+              toast(`${from} wants to send you files`, 'info')
+            }
+            return
+          }
+          toast(`${from} is calling you`, 'call')
+          refreshPeer(from)
+          callRef.current?.handleEvent(evt)
+        })
+        return
       }
 
       if (evt.type === 'accepted' || evt.type === 'disconnected') {
@@ -456,6 +525,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
     } catch {
     }
     try {
+      transferRef.current?.dispose()
+    } catch {
+    }
+    try {
       await apiRef.current.logout()
     } catch {
     }
@@ -470,6 +543,19 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const accent = typeof accentRaw === 'string' && validAccent(accentRaw) ? accentRaw.trim() : null
 
   const callProfile = call ? profiles[String(call.peer).toLowerCase()] : null
+
+  const transferHandlers = {
+    onSave: () => transferRef.current?.acceptSave(),
+    onToggle: (dir) => transferRef.current?.toggle(dir),
+    onCancel: (dir) => transferRef.current?.cancel(dir),
+    onAcceptIncoming: () => transferRef.current?.acceptIncoming(),
+    onDeclineIncoming: () => transferRef.current?.declineIncoming(),
+    onAddFiles: (files) => {
+      if (transfer.session) transferRef.current?.sendFiles(transfer.session.peer, files)
+    },
+    onClose: () => transferRef.current?.close(),
+    onDownloadPending: (file) => transferRef.current?.downloadPending(file),
+  }
 
   let content
   if (loading) {
@@ -517,6 +603,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onRemove={removeContact}
         onCall={callPeer}
         onVideoCall={videoCallPeer}
+        onSendFile={sendFileTo}
         onAuthorize={addAuthorized}
         onUnauthorize={removeAuthorized}
         onBlock={blockUser}
@@ -525,6 +612,8 @@ export default function Workspace({ session, onLogout, onExpire }) {
     )
   } else if (page === 'calls') {
     content = <CallsPage call={call} callLog={callLog} profiles={profiles} onClear={clearCallLog} />
+  } else if (page === 'transfers') {
+    content = <TransfersPage snapshot={transfer} {...transferHandlers} />
   } else if (page === 'blocked') {
     content = (
       <BlockedPage
@@ -556,6 +645,8 @@ export default function Workspace({ session, onLogout, onExpire }) {
         counts={{
           contacts: contacts.length,
           calls: callLog.length,
+          transfers:
+            (transfer.session ? 1 : 0) + transfer.pending.length + (transfer.incoming ? 1 : 0),
           blocked: blocked.length,
         }}
         sseStatus={sseStatus}
@@ -583,7 +674,12 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onHangup={() => callRef.current?.hangup()}
         onToggleMute={() => callRef.current?.toggleMute()}
         onToggleCamera={() => callRef.current?.toggleCamera()}
+        onToggleScreen={() => callRef.current?.toggleScreen()}
       />
+
+      <TransferDialog snapshot={transfer} {...transferHandlers} />
+
+      <input ref={transferFileRef} type="file" multiple hidden onChange={transferFilePicked} />
 
       <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>

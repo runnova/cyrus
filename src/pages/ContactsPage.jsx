@@ -6,6 +6,7 @@ import {
   Plus,
   Phone,
   Video,
+  Paperclip,
   ShieldCheck,
   Shield,
   Ban,
@@ -22,6 +23,7 @@ function ContactCard({
   callActive,
   onCall,
   onVideoCall,
+  onSendFile,
   onAuthorize,
   onUnauthorize,
   onBlock,
@@ -106,6 +108,17 @@ function ContactCard({
             title={isBlocked ? 'Unblock to call' : `Video call ${username}`}
           >
             <Video size={15} />
+          </button>
+
+          <button
+            type="button"
+            class="btn ghost small callbtn"
+            disabled={callActive || isBlocked}
+            onClick={() => onSendFile(username)}
+            title={isBlocked ? 'Unblock to send files' : `Send files to ${username}`}
+            aria-label={`Send files to ${username}`}
+          >
+            <Paperclip size={15} />
           </button>
 
           {isAuthorized ? (
@@ -194,6 +207,7 @@ export default function ContactsPage({
   onRemove,
   onCall,
   onVideoCall,
+  onSendFile,
   onAuthorize,
   onUnauthorize,
   onBlock,
@@ -283,6 +297,7 @@ export default function ContactsPage({
               callActive={callActive}
               onCall={onCall}
               onVideoCall={onVideoCall}
+              onSendFile={onSendFile}
               onAuthorize={onAuthorize}
               onUnauthorize={onUnauthorize}
               onBlock={onBlock}

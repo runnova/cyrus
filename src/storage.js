@@ -10,6 +10,15 @@ export function normalizeServer(input) {
   return value.replace(/\/+$/, '')
 }
 
+export function serverOverride() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    return normalizeServer(params.get('server') || params.get('sever')) || ''
+  } catch {
+    return ''
+  }
+}
+
 export function loadSession() {
   try {
     const raw = localStorage.getItem(SESSION_KEY)

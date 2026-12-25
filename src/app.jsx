@@ -1,10 +1,17 @@
 import { useState } from 'preact/hooks'
 import AuthScreen from './components/AuthScreen.jsx'
 import Workspace from './components/Workspace.jsx'
-import { loadSession, saveSession, clearSession } from './storage.js'
+import { loadSession, saveSession, clearSession, serverOverride } from './storage.js'
+
+function initialSession() {
+  const session = loadSession()
+  const override = serverOverride()
+  if (override && session && session.server !== override) return null
+  return session
+}
 
 export default function App() {
-  const [session, setSession] = useState(loadSession())
+  const [session, setSession] = useState(initialSession)
   const [notice, setNotice] = useState(null)
 
   function handleLogin(next) {

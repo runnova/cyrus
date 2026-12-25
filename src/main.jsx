@@ -5,5 +5,6 @@ import './styles/auth.css'
 import './styles/shell.css'
 import './styles/pages.css'
 import './styles/call.css'
+import './styles/transfer.css'
 
 render(<App />, document.getElementById('app'))

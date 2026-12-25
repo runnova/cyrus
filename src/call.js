@@ -1,4 +1,4 @@
-const ICE_SERVERS = [
+export const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   {
     urls: ['turn:turn.jami.net:3478?transport=udp', 'turn:turn.jami.net:3478?transport=tcp'],
@@ -15,6 +15,10 @@ function getCameraStream() {
   return navigator.mediaDevices.getUserMedia({ video: cameraConstraints() })
 }
 
+function getDisplayStream() {
+  return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false })
+}
+
 export function callErrorText(err, peer) {
   const message = (err && err.message) || 'Call failed'
   const name = peer || 'They'
@@ -22,7 +26,7 @@ export function callErrorText(err, peer) {
   if (err?.status === 403) return `${name} hasn't authorized you yet.`
   if (err?.status === 404) return `${name} could not be found.`
   if (err?.status === 409) {
-    if (/busy/i.test(message)) return `${name} is already in a call.`
+    if (/busy/i.test(message)) return `${name} is busy in another call or transfer.`
     if (/blocked/i.test(message)) return `A block is in the way between you and ${name}.`
   }
   if (err?.status === 429) return 'Rate limited. Give it a moment before trying again.'
@@ -43,6 +47,9 @@ export class CallManager {
     this.pc = null
     this.localStream = null
     this.remoteStream = null
+    this.screenTrack = null
+    this.cameraBeforeScreen = false
+    this.videoSenderRef = null
     this.audio = null
     this.connectedAt = null
 
@@ -102,6 +109,8 @@ export class CallManager {
         muted: false,
         video,
         cameraOn: video,
+        screenOn: false,
+        peerVideo: true,
       })
     } catch (err) {
       this.onError(callErrorText(err, peer))
@@ -148,12 +157,14 @@ export class CallManager {
   async toggleCamera() {
     const call = this.call
     if (!call || !this.pc || !this.localStream) return
+    if (call.screenOn) return
 
     const track = this.localStream.getVideoTracks()[0]
     if (track) {
       const next = !track.enabled
       track.enabled = next
       this.update({ cameraOn: next })
+      this.sendVideoState(next)
       return
     }
 
@@ -165,12 +176,126 @@ export class CallManager {
       }
       const fresh = stream.getVideoTracks()[0]
       this.localStream.addTrack(fresh)
-      this.pc.addTrack(fresh, this.localStream)
       this.update({ video: true, cameraOn: true })
-      await this.negotiate()
+      this.sendVideoState(true)
+      const sender = this.videoSender()
+      if (sender) {
+        await sender.replaceTrack(fresh)
+      } else {
+        this.videoSenderRef = this.pc.addTrack(fresh, this.localStream)
+        await this.negotiate()
+      }
     } catch (err) {
       this.onError(callErrorText(err, call.peer))
     }
+  }
+
+  async toggleScreen() {
+    if (this.screenTrack) {
+      await this.stopScreen()
+      return
+    }
+    const call = this.call
+    if (!call || !this.pc || !this.localStream) return
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      this.onError('Screen sharing is not available in this browser.')
+      return
+    }
+
+    let stream
+    try {
+      stream = await getDisplayStream()
+    } catch (err) {
+      if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') return
+      this.onError(callErrorText(err, call.peer))
+      return
+    }
+
+    if (!this.call || this.call.id !== call.id || !this.pc || !this.localStream) {
+      for (const track of stream.getTracks()) track.stop()
+      return
+    }
+
+    const track = stream.getVideoTracks()[0]
+    if (!track) return
+
+    const cameraOn = Boolean(call.cameraOn)
+    for (const old of this.localStream.getVideoTracks()) {
+      this.localStream.removeTrack(old)
+      old.stop()
+    }
+
+    this.screenTrack = track
+    this.cameraBeforeScreen = cameraOn
+    track.onended = () => {
+      if (this.screenTrack === track) this.stopScreen()
+    }
+    this.localStream.addTrack(track)
+
+    const sender = this.videoSender()
+    this.update({ video: true, cameraOn: false, screenOn: true })
+    this.sendVideoState(true)
+    try {
+      if (sender) await sender.replaceTrack(track)
+      else {
+        this.videoSenderRef = this.pc.addTrack(track, this.localStream)
+        await this.negotiate()
+      }
+    } catch (err) {
+      this.onError(callErrorText(err, call.peer))
+      await this.stopScreen()
+    }
+  }
+
+  async stopScreen() {
+    const track = this.screenTrack
+    if (!track) return
+    this.screenTrack = null
+    track.onended = null
+
+    const call = this.call
+    const restore = this.cameraBeforeScreen
+    this.cameraBeforeScreen = false
+
+    if (this.localStream) this.localStream.removeTrack(track)
+    track.stop()
+    if (!call || !this.pc) return
+
+    const sender = this.videoSender()
+
+    let cameraTrack = null
+    if (restore) {
+      try {
+        const stream = await getCameraStream()
+        if (!this.call || this.call.id !== call.id || !this.pc || !this.localStream) {
+          for (const t of stream.getTracks()) t.stop()
+          return
+        }
+        cameraTrack = stream.getVideoTracks()[0] || null
+      } catch {
+      }
+    }
+
+    if (cameraTrack && this.localStream) this.localStream.addTrack(cameraTrack)
+    if (sender) {
+      try {
+        await sender.replaceTrack(cameraTrack)
+      } catch {
+      }
+    }
+    this.update({ screenOn: false, cameraOn: Boolean(cameraTrack) })
+    this.sendVideoState(Boolean(cameraTrack))
+  }
+
+  sendVideoState(on) {
+    if (!this.call) return
+    this.api.signal(this.call.id, { type: 'video', on: Boolean(on) }).catch(() => {})
+  }
+
+  videoSender() {
+    if (!this.pc) return null
+    if (this.videoSenderRef && this.pc.getSenders().includes(this.videoSenderRef)) return this.videoSenderRef
+    return this.pc.getSenders().find((s) => s.track && s.track.kind === 'video') || null
   }
 
   async negotiate() {
@@ -204,6 +329,8 @@ export class CallManager {
         muted: false,
         video: false,
         cameraOn: false,
+        screenOn: false,
+        peerVideo: true,
       })
       return
     }
@@ -295,7 +422,7 @@ export class CallManager {
           }
           const track = stream.getVideoTracks()[0]
           this.localStream.addTrack(track)
-          pc.addTrack(track, this.localStream)
+          this.videoSenderRef = pc.addTrack(track, this.localStream)
           this.update({ cameraOn: true })
         } catch {
           this.update({ cameraOn: false })
@@ -308,6 +435,8 @@ export class CallManager {
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
       await this.api.signal(this.call.id, { type: 'answer', sdp: pc.localDescription.sdp })
+    } else if (payload.type === 'video') {
+      this.update({ peerVideo: Boolean(payload.on) })
     } else if (payload.type === 'answer') {
       if (pc.signalingState !== 'have-local-offer') return
       await pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp })
@@ -341,6 +470,7 @@ export class CallManager {
     this.connectedAt = null
     this.remoteReady = false
     this.pendingCandidates = []
+    this.videoSenderRef = null
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
     this.pc = pc
@@ -393,7 +523,8 @@ export class CallManager {
   addLocalTracks() {
     if (!this.pc || !this.localStream) return
     for (const track of this.localStream.getTracks()) {
-      this.pc.addTrack(track, this.localStream)
+      const sender = this.pc.addTrack(track, this.localStream)
+      if (track.kind === 'video') this.videoSenderRef = sender
     }
   }
 
@@ -449,6 +580,9 @@ export class CallManager {
     this.remoteReady = false
     this.pendingCandidates = []
 
+    this.screenTrack = null
+    this.cameraBeforeScreen = false
+    this.videoSenderRef = null
     this.remoteStream = null
 
     if (this.localStream) {

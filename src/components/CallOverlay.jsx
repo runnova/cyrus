@@ -1,20 +1,31 @@
 import { useCallback, useEffect, useState } from 'preact/hooks'
 import Avatar from './Avatar.jsx'
 import { formatDuration } from '../format.js'
-import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-preact'
+import { ChevronDown, MonitorUp, Mic, MicOff, Phone, PhoneOff, ScreenShareOff, Video, VideoOff } from 'lucide-preact'
 
-export default function CallOverlay({ call, profile, onAccept, onDecline, onHangup, onToggleMute, onToggleCamera }) {
+export default function CallOverlay({
+  call,
+  profile,
+  onAccept,
+  onDecline,
+  onHangup,
+  onToggleMute,
+  onToggleCamera,
+  onToggleScreen,
+}) {
   const [now, setNow] = useState(Date.now())
   const [dismissed, setDismissed] = useState(false)
 
   const remoteStream = call?.remoteStream || null
   const localStream = call?.localStream || null
   const remoteHasVideo = Boolean(
-    remoteStream?.getVideoTracks?.().some((track) => track.readyState === 'live'),
+    call?.peerVideo !== false &&
+      remoteStream?.getVideoTracks?.().some((track) => track.readyState === 'live' && !track.muted),
   )
   const showLocal = Boolean(
-    call?.cameraOn && localStream?.getVideoTracks?.().some((track) => track.readyState === 'live'),
+    localStream?.getVideoTracks?.().some((track) => track.readyState === 'live' && track.enabled),
   )
+  const sharing = Boolean(call?.screenOn)
   const showVideo = remoteHasVideo || showLocal
 
   const setRemoteVideo = useCallback((el) => {
@@ -95,15 +106,38 @@ export default function CallOverlay({ call, profile, onAccept, onDecline, onHang
                   >
                     {call.muted ? <MicOff size={20} /> : <Mic size={20} />}
                   </button>
-                  <button
-                    type="button"
-                    class={`call-btn ${showLocal ? '' : 'muted-on'}`}
-                    onClick={onToggleCamera}
-                    title={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
-                    aria-label={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
-                  >
-                    {showLocal ? <Video size={20} /> : <VideoOff size={20} />}
-                  </button>
+                  {sharing ? (
+                    <button
+                      type="button"
+                      class="call-btn muted-on"
+                      onClick={onToggleScreen}
+                      title="Stop sharing screen"
+                      aria-label="Stop sharing screen"
+                    >
+                      <ScreenShareOff size={20} />
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        class={`call-btn ${showLocal ? '' : 'muted-on'}`}
+                        onClick={onToggleCamera}
+                        title={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                        aria-label={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                      >
+                        {showLocal ? <Video size={20} /> : <VideoOff size={20} />}
+                      </button>
+                      <button
+                        type="button"
+                        class="call-btn muted-on"
+                        onClick={onToggleScreen}
+                        title="Share screen"
+                        aria-label="Share screen"
+                      >
+                        <MonitorUp size={20} />
+                      </button>
+                    </>
+                  )}
                 </>
               )}
               <button type="button" class="call-btn decline" onClick={onHangup} title="Hang up" aria-label="Hang up">
@@ -134,7 +168,7 @@ export default function CallOverlay({ call, profile, onAccept, onDecline, onHang
       </div>
 
       {showLocal && (
-        <video class="call-local-video" ref={setLocalVideo} autoplay playsinline muted />
+        <video class={`call-local-video ${sharing ? 'is-screen' : ''}`} ref={setLocalVideo} autoplay playsinline muted />
       )}
 
       <div class="call-full-actions">
@@ -165,16 +199,33 @@ export default function CallOverlay({ call, profile, onAccept, onDecline, onHang
               </span>
               <span class="call-action-label">{call.muted ? 'Unmute' : 'Mute'}</span>
             </button>
-            <button
-              type="button"
-              class={`call-action ${showLocal ? '' : 'muted-on'}`}
-              onClick={onToggleCamera}
-            >
-              <span class="call-action-icon">
-                {showLocal ? <Video size={26} /> : <VideoOff size={26} />}
-              </span>
-              <span class="call-action-label">{cameraLabel}</span>
-            </button>
+            {sharing ? (
+              <button type="button" class="call-action" onClick={onToggleScreen}>
+                <span class="call-action-icon">
+                  <ScreenShareOff size={26} />
+                </span>
+                <span class="call-action-label">Stop share</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  class={`call-action ${showLocal ? '' : 'muted-on'}`}
+                  onClick={onToggleCamera}
+                >
+                  <span class="call-action-icon">
+                    {showLocal ? <Video size={26} /> : <VideoOff size={26} />}
+                  </span>
+                  <span class="call-action-label">{cameraLabel}</span>
+                </button>
+                <button type="button" class="call-action muted-on" onClick={onToggleScreen}>
+                  <span class="call-action-icon">
+                    <MonitorUp size={26} />
+                  </span>
+                  <span class="call-action-label">Share</span>
+                </button>
+              </>
+            )}
             <button type="button" class="call-action decline" onClick={onHangup}>
               <span class="call-action-icon">
                 <PhoneOff size={26} />

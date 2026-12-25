@@ -1,6 +1,6 @@
 # cyrus-client
 
-A web client for a Cyrus server: contacts, presence, voice and video calls, authorization and blocking.
+A web client for a Cyrus server: contacts, presence, voice and video calls, screen sharing, authorization and blocking.
 
 Live at https://runnova.github.io/cyrus/.
 

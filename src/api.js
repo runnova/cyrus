@@ -71,6 +71,8 @@ export function createApi(server, token) {
     deleteKey: (path) => request('DELETE', `/keys/${encodeKeyPath(path)}`),
 
     getUser: (username) => request('GET', `/users/${encodeURIComponent(username)}`),
+    getUserKey: (username, path) =>
+      request('GET', `/users/${encodeURIComponent(username)}/${encodeKeyPath(path)}`),
     setPresence: (status, text) => request('POST', '/presence', { status, text }),
 
     authorized: () => request('GET', '/authorized'),

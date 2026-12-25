@@ -1,11 +1,13 @@
 import { useState } from 'preact/hooks'
 import { createApi } from '../api.js'
-import { DEFAULT_SERVER, normalizeServer } from '../storage.js'
+import { DEFAULT_SERVER, serverOverride, normalizeServer } from '../storage.js'
 import { validUsername } from '../format.js'
 
 const SERVER_KEY = 'cyrus.server'
 
 function rememberedServer() {
+  const override = serverOverride()
+  if (override) return override
   try {
     return normalizeServer(localStorage.getItem(SERVER_KEY)) || DEFAULT_SERVER
   } catch {

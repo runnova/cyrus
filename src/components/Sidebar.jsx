@@ -2,6 +2,7 @@ import Avatar from './Avatar.jsx'
 import {
   Users,
   Phone,
+  ArrowDownUp,
   Ban,
   User,
   RefreshCw,
@@ -28,6 +29,7 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, refre
   const navItems = [
     { id: 'contacts', label: 'Contacts', icon: Users, count: counts.contacts },
     { id: 'calls', label: 'Calls', icon: Phone, count: counts.calls },
+    { id: 'transfers', label: 'Transfers', icon: ArrowDownUp, count: counts.transfers },
     { id: 'blocked', label: 'Blocked', icon: Ban, count: counts.blocked },
     { id: 'profile', label: 'Profile', icon: User, count: 0 },
   ]
