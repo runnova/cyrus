@@ -236,10 +236,12 @@ export default function Workspace({ session, onLogout, onExpire }) {
   }, [])
 
   const transferFilePicked = useCallback((event) => {
-    const files = event.currentTarget.files
+    // clear the value first so picking the same file again fires change,
+    // but copy the FileList before that: clearing the input empties it
+    const files = Array.from(event.currentTarget.files || [])
     const peer = transferTargetRef.current
     event.currentTarget.value = ''
-    if (!files || !files.length || !peer) return
+    if (!files.length || !peer) return
     transferRef.current?.sendFiles(peer, files)
   }, [])
 

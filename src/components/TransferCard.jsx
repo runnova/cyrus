@@ -238,9 +238,10 @@ export default function TransferCard({
   const connected = session?.state === 'connected'
 
   function pickFiles(event) {
-    const files = event.currentTarget.files
+    // copy before clearing: input.value = '' empties the live FileList in chrome
+    const files = Array.from(event.currentTarget.files || [])
     event.currentTarget.value = ''
-    if (files && files.length) onAddFiles?.(files)
+    if (files.length) onAddFiles?.(files)
   }
 
   function onDrop(event) {
