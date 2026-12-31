@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks'
 import Avatar from './Avatar.jsx'
 import { formatDuration } from '../format.js'
 import {
+  BellOff,
   ChevronDown,
   MonitorUp,
   Mic,
@@ -19,6 +20,7 @@ export default function CallOverlay({
   profile,
   onAccept,
   onDecline,
+  onIgnore,
   onHangup,
   onToggleMute,
   onToggleCamera,
@@ -59,7 +61,7 @@ export default function CallOverlay({
     if (call) setDismissed(false)
   }, [call?.id])
 
-  if (!call) return null
+  if (!call || call.ignored) return null
 
   const name = (profile && profile.display_name) || call.peer
   const incomingRinging = call.direction === 'incoming' && call.state === 'ringing'
@@ -104,6 +106,9 @@ export default function CallOverlay({
               </button>
               <button type="button" class="call-btn decline" onClick={onDecline} title="Decline call" aria-label="Decline call">
                 <PhoneOff size={20} />
+              </button>
+              <button type="button" class="call-btn ignore" onClick={onIgnore} title="Sicnorp" aria-label="Sicnorp">
+                <BellOff size={20} />
               </button>
             </>
           ) : (
@@ -225,6 +230,12 @@ export default function CallOverlay({
                   <Phone size={26} />
                 </span>
                 <span class="call-action-label">Accept</span>
+              </button>
+              <button type="button" class="call-action ignore" onClick={onIgnore}>
+                <span class="call-action-icon">
+                  <BellOff size={26} />
+                </span>
+                <span class="call-action-label">Sicnorp</span>
               </button>
             </>
           ) : call.state === 'active' ? (

@@ -133,7 +133,7 @@ export class CallManager {
     if (!call || call.direction !== 'incoming' || call.state !== 'ringing') return
 
     this.signalsReady = false
-    this.update({ state: 'connecting' })
+    this.update({ state: 'connecting', ignored: false })
 
     try {
       this.createPeer()
@@ -147,6 +147,12 @@ export class CallManager {
     } catch (err) {
       this.fail(err)
     }
+  }
+
+  ignoreIncoming() {
+    const call = this.call
+    if (!call || call.direction !== 'incoming' || call.state !== 'ringing') return
+    this.update({ ignored: true })
   }
 
   hangup() {

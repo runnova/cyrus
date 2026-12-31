@@ -103,6 +103,16 @@
     color: var(--warn);
 }
 
+.call-btn.ignore {
+    background: color-mix(in srgb, #5b9df5 82%, #000);
+    color: #06152b;
+}
+
+.call-btn.ignore:hover {
+    background: color-mix(in srgb, #5b9df5 82%, #000);
+    filter: brightness(1.12);
+}
+
 @media (max-width: 820px) {
     .call-overlay {
         right: 0.75rem;
@@ -239,6 +249,11 @@
 .call-action.muted-on .call-action-icon {
     background: color-mix(in srgb, var(--warn) 16%, transparent);
     color: var(--warn);
+}
+
+.call-action.ignore .call-action-icon {
+    background: color-mix(in srgb, #5b9df5 82%, #000);
+    color: #06152b;
 }
 
 .call-action-label {
