@@ -28,6 +28,8 @@ import CallsPage from '../pages/CallsPage.jsx'
 import TransfersPage from '../pages/TransfersPage.jsx'
 import BlockedPage from '../pages/BlockedPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
+import AppsPage from '../pages/AppsPage.jsx'
+import DeveloperPage from '../pages/DeveloperPage.jsx'
 
 const EMPTY_TRANSFER = {
   session: null,
@@ -110,7 +112,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
   const [toasts, setToasts] = useState([])
   const [transfer, setTransfer] = useState(EMPTY_TRANSFER)
 
-  const PAGE_ORDER = ['contacts', 'calls', 'transfers', 'blocked', 'profile']
+  const PAGE_ORDER = ['contacts', 'calls', 'transfers', 'blocked', 'apps', 'developer', 'profile']
 
   const activeConnection = call?.id
     ? { id: call.id, peer: call.peer, kind: 'call', direction: call.direction }
@@ -679,6 +681,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onRemove={unblockUser}
       />
     )
+  } else if (page === 'apps') {
+    content = <AppsPage api={apiRef.current} toast={toast} report={report} />
+  } else if (page === 'developer') {
+    content = <DeveloperPage api={apiRef.current} toast={toast} report={report} />
   } else {
     content = (
       <ProfilePage

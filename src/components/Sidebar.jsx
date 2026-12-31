@@ -4,6 +4,8 @@ import {
   Phone,
   ArrowDownUp,
   Ban,
+  KeyRound,
+  Code,
   User,
   RefreshCw,
   PanelLeftClose,
@@ -31,6 +33,8 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, refre
     { id: 'calls', label: 'Calls', icon: Phone, count: counts.calls },
     { id: 'transfers', label: 'Transfers', icon: ArrowDownUp, count: counts.transfers },
     { id: 'blocked', label: 'Blocked', icon: Ban, count: counts.blocked },
+    { id: 'apps', label: 'Apps', icon: KeyRound, count: 0 },
+    { id: 'developer', label: 'Developer', icon: Code, count: 0 },
     { id: 'profile', label: 'Profile', icon: User, count: 0 },
   ]
 

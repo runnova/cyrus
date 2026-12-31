@@ -1,7 +1,10 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import AuthScreen from './components/AuthScreen.jsx'
+import ConsentScreen, { clearAuthorizeURL, readAuthorizeParams } from './components/ConsentScreen.jsx'
 import Workspace from './components/Workspace.jsx'
 import { loadSession, saveSession, clearSession, serverOverride } from './storage.js'
+
+const AUTHORIZE_NOTICE = 'Sign in to continue to the app that sent you here.'
 
 function initialSession() {
   const session = loadSession()
@@ -13,6 +16,15 @@ function initialSession() {
 export default function App() {
   const [session, setSession] = useState(initialSession)
   const [notice, setNotice] = useState(null)
+  const [authorize, setAuthorize] = useState(() => readAuthorizeParams())
+
+  useEffect(() => {
+    function onHashChange() {
+      setAuthorize(readAuthorizeParams())
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   function handleLogin(next) {
     saveSession(next)
@@ -30,6 +42,26 @@ export default function App() {
     clearSession()
     setNotice(message)
     setSession(null)
+  }
+
+  function cancelAuthorize() {
+    clearAuthorizeURL()
+    setAuthorize(null)
+  }
+
+  if (authorize) {
+    if (session) {
+      return (
+        <ConsentScreen
+          key={`${session.server}|${session.token}`}
+          session={session}
+          params={authorize}
+          onExpire={handleExpire}
+          onCancel={cancelAuthorize}
+        />
+      )
+    }
+    return <AuthScreen notice={notice || AUTHORIZE_NOTICE} onLogin={handleLogin} />
   }
 
   if (session) {

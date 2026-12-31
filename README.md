@@ -1,6 +1,6 @@
 # cyrus-client
 
-A web client for a Cyrus server: contacts, presence, voice and video calls, screen sharing, authorization and blocking.
+A web client for a Cyrus server: contacts, presence, voice and video calls, screen sharing, authorization and blocking, app tokens, and developer apps with OAuth-style sign-in for other apps.
 
 Live at https://runnova.github.io/cyrus/.
 
@@ -22,7 +22,21 @@ npm run build    # production bundle in dist/
 npm run preview  # serve dist/ at http://localhost:4173
 ```
 
-The server address is a field on the login screen and defaults to `http://localhost:8080`. The Cyrus server needs to be running for the client to do anything. In the server repo that's `./cyrus start`.
+The server address is a field on the login screen and defaults to `https://darkdot.rotur.page`. The Cyrus server needs to be running for the client to do anything. In the server repo that's `./cyrus start`.
+
+Settings live in the client: the accent color and the "Always use TURN" toggle are in Profile, and the Apps page creates and revokes app tokens (subtokens scoped to `read`, `write`, `social` and `realtime` that die with the session). The Apps page also lists the developer apps you signed in to through a consent screen and lets you revoke them. The TURN toggle is saved on this device in localStorage.
+
+### Developer page and sign-in
+
+The Developer page registers up to 3 apps with the server (`/dev/apps`): a name, optional icon URL, a public app ID, redirect URIs (one per line: `https://...`, or `http://` on localhost) and an "Allow signing in from localhost" toggle that accepts any `http://localhost` / `http://127.0.0.1` port while on. Each app card shows everyone who signed in to it with their permissions, sign-in and last-used times, and Ban / Unban actions (banning revokes their tokens).
+
+Apps send people to the client's consent screen with the app ID, redirect URI, permissions, optional state and optional PKCE challenge:
+
+```text
+https://runnova.github.io/cyrus/#/authorize?app_id=<id>&redirect_uri=<uri>&perms=read,realtime&state=<state>&code_challenge=<S256>&code_challenge_method=S256
+```
+
+Plain query parameters (`?app_id=...&redirect_uri=...`) work too, and `?server=<url>` picks another server. The screen checks the request with the server (`POST /oauth/request`), shows the app's name, icon, owner and each permission with its description (you can untick any, never add), and on Allow returns to the app with `?code=...&state=...` (`POST /oauth/authorize`). Deny returns `?error=access_denied&state=...`. If nobody is logged in, the login screen appears first and the consent screen follows. The client never handles the code exchange: the app does that itself with `POST /oauth/token` against the server (see the server README for the full flow).
 
 Browsers only allow microphone access on `https` or `localhost`, so for calling either use the dev server on localhost or put the built app behind TLS.
 
@@ -41,7 +55,8 @@ src/
   contacts.js        chunked contact list stored in keys
   call.js            WebRTC peer connection + signaling state machine
   format.js          small formatting/validation helpers
-  components/        AuthScreen, Workspace, Sidebar, Avatar, CallOverlay, Toasts
-  pages/             Contacts, Calls, Blocked, Profile
+  perms.js           app permission labels and ordering
+  components/        AuthScreen, ConsentScreen, Workspace, Sidebar, Avatar, CallOverlay, Toasts
+  pages/             Contacts, Calls, Transfers, Blocked, Apps, Developer, Profile
   styles/            base, auth, shell, pages, call
 ```

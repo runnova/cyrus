@@ -97,5 +97,26 @@ export function createApi(server, token) {
     reject: (id) => request('POST', `/reject/${encodeURIComponent(id)}`),
     disconnect: (id) => request('DELETE', `/connections/${encodeURIComponent(id)}`),
     signal: (connectionId, payload) => request('POST', '/signal', { connection_id: connectionId, payload }),
+
+    listApps: () => request('GET', '/apps'),
+    createApp: (name, perms) => request('POST', '/apps', { name, perms }),
+    updateApp: (id, patch) => request('PATCH', `/apps/${encodeURIComponent(id)}`, patch),
+    deleteApp: (id) => request('DELETE', `/apps/${encodeURIComponent(id)}`),
+
+    listDevApps: () => request('GET', '/dev/apps'),
+    createDevApp: (app) => request('POST', '/dev/apps', app),
+    updateDevApp: (id, patch) => request('PATCH', `/dev/apps/${encodeURIComponent(id)}`, patch),
+    deleteDevApp: (id) => request('DELETE', `/dev/apps/${encodeURIComponent(id)}`),
+    listDevAppUsers: (id) => request('GET', `/dev/apps/${encodeURIComponent(id)}/users`),
+    banDevAppUser: (id, username) =>
+      request('POST', `/dev/apps/${encodeURIComponent(id)}/bans`, { username }),
+    unbanDevAppUser: (id, username) =>
+      request('DELETE', `/dev/apps/${encodeURIComponent(id)}/bans/${encodeURIComponent(username)}`),
+
+    oauthRequest: (payload) => request('POST', '/oauth/request', payload),
+    oauthAuthorize: (payload) => request('POST', '/oauth/authorize', payload),
+    oauthToken: (payload) => request('POST', '/oauth/token', payload),
+    listOAuthGrants: () => request('GET', '/oauth/apps'),
+    revokeOAuthGrant: (appId) => request('DELETE', `/oauth/apps/${encodeURIComponent(appId)}`),
   }
 }
