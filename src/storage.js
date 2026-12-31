@@ -8,14 +8,20 @@ export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     const parsed = raw ? JSON.parse(raw) : {}
-    return { forceTurn: parsed?.forceTurn === true }
+    return {
+      forceTurn: parsed?.forceTurn === true,
+      notifications: parsed?.notifications === true,
+    }
   } catch {
-    return { forceTurn: false }
+    return { forceTurn: false, notifications: false }
   }
 }
 
 export function saveSettings(settings) {
-  const next = { forceTurn: settings?.forceTurn === true }
+  const next = {
+    forceTurn: settings?.forceTurn === true,
+    notifications: settings?.notifications === true,
+  }
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
   } catch {

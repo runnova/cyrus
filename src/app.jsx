@@ -3,6 +3,7 @@ import AuthScreen from './components/AuthScreen.jsx'
 import ConsentScreen, { clearAuthorizeURL, readAuthorizeParams } from './components/ConsentScreen.jsx'
 import Workspace from './components/Workspace.jsx'
 import { loadSession, saveSession, clearSession, serverOverride } from './storage.js'
+import { clearPushAuth } from './push.js'
 
 const AUTHORIZE_NOTICE = 'Sign in to continue to the app that sent you here.'
 
@@ -34,12 +35,14 @@ export default function App() {
 
   function handleLogout() {
     clearSession()
+    clearPushAuth()
     setNotice(null)
     setSession(null)
   }
 
   function handleExpire(message) {
     clearSession()
+    clearPushAuth()
     setNotice(message)
     setSession(null)
   }

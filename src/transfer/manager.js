@@ -190,7 +190,7 @@ export class TransferManager {
 
     let res
     try {
-      res = await this.api.connect(target)
+      res = await this.api.connect(target, { kind: 'transfer' })
     } catch (err) {
       this.clearIntent()
       this.setError(transferErrorText(err, target))
@@ -442,7 +442,7 @@ export class TransferManager {
     }
     let res
     try {
-      res = await this.api.connect(peer)
+      res = await this.api.connect(peer, { kind: 'transfer' })
     } catch (err) {
       if (this.disposed) return
       if (err?.status === 409 || err?.status === 429 || !err?.status || err?.status >= 500) {

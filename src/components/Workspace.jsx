@@ -16,7 +16,9 @@ import {
   saveEventId,
   loadConnection,
   saveConnection,
+  loadSettings,
 } from '../storage.js'
+import { syncPush, disablePush, notifyLocal, closeNotification, savePushAuth } from '../push.js'
 import { sameName, validAccent, validUsername } from '../format.js'
 
 import Sidebar from './Sidebar.jsx'
@@ -226,6 +228,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
       api: apiRef.current,
       onChange: (snapshot) => setCall(snapshot),
       onEnd: (record) => {
+        closeNotification(`cyrus-${record.id}`)
         setCallLog((list) => {
           const next = [record, ...list].slice(0, 50)
           saveCallLog(next)
@@ -356,14 +359,27 @@ export default function Workspace({ session, onLogout, onExpire }) {
       if (evt.type === 'invited' && evt.data?.from) {
         const from = evt.data.from
         const inviteId = evt.data.connection_id
+        const away = document.hidden || !document.hasFocus()
         readTransferIntent(apiRef.current, from).then((intent) => {
           if (intent && inviteId) {
             if (transfers?.receiveInvite({ id: inviteId, peer: from })) {
               toast(`${from} wants to send you files`, 'info')
+              if (away && loadSettings().notifications && inviteId) {
+                notifyLocal({ type: 'invited', kind: 'transfer', from, connection_id: inviteId })
+              }
             }
             return
           }
           toast(`${from} is calling you`, 'call')
+          if (away && loadSettings().notifications && inviteId) {
+            notifyLocal({
+              type: 'invited',
+              kind: 'call',
+              from,
+              connection_id: inviteId,
+              video: Boolean(evt.data?.video),
+            })
+          }
           refreshPeer(from)
           callRef.current?.handleEvent(evt)
         })
@@ -379,10 +395,125 @@ export default function Workspace({ session, onLogout, onExpire }) {
     [refreshPeer, toast, session.server],
   )
 
+  const replayPending = useCallback(async () => {
+    try {
+      const res = await apiRef.current.connections()
+      const list = Array.isArray(res?.connections) ? res.connections : []
+      const now = Date.now()
+      for (const row of list) {
+        if (!row || row.status !== 'pending' || row.direction !== 'incoming') continue
+        const age = now - new Date(row.created_at).getTime()
+        if (!Number.isFinite(age) || age < 0 || age > 120000) continue
+        if (callRef.current?.call?.id === row.id) continue
+        if (transferRef.current?.ownsConnection(row.id)) continue
+        handleEvent({
+          type: 'invited',
+          data: {
+            connection_id: row.id,
+            from: row.peer,
+            kind: row.kind,
+            video: Boolean(row.video),
+          },
+        })
+      }
+    } catch (err) {
+      if (err?.status === 401) failSession('Your session is no longer valid. Log in again.')
+    }
+  }, [handleEvent, failSession])
+
+  const replayPendingRef = useRef(null)
+  replayPendingRef.current = replayPending
+
+  const pendingPushActionRef = useRef(undefined)
+  if (pendingPushActionRef.current === undefined) {
+    pendingPushActionRef.current = null
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const accept = params.get('accept')
+      const reject = params.get('reject')
+      if (accept || reject) {
+        pendingPushActionRef.current = { action: accept ? 'accept' : 'reject', id: accept || reject }
+        params.delete('accept')
+        params.delete('reject')
+        const rest = params.toString()
+        window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
+      }
+    } catch {
+    }
+  }
+
+  const runPushAction = useCallback(
+    async (action, connectionId) => {
+      if (!action || !connectionId) return
+      if (action === 'reject') {
+        apiRef.current.disconnect(connectionId).catch(() => {})
+        handleEvent({ type: 'disconnected', data: { connection_id: connectionId } })
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          const call = callRef.current?.call
+          if (call && call.id === connectionId) {
+            handleEvent({ type: 'disconnected', data: { connection_id: connectionId } })
+            return
+          }
+        }
+        return
+      }
+      if (action !== 'accept') return
+      if (callRef.current?.call?.id !== connectionId) await replayPendingRef.current?.()
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const call = callRef.current?.call
+        if (call && call.id === connectionId) {
+          if (call.direction === 'incoming' && call.state === 'ringing') callRef.current.acceptIncoming()
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    },
+    [handleEvent],
+  )
+
+  const runPushActionRef = useRef(null)
+  runPushActionRef.current = runPushAction
+
+  useEffect(() => {
+    savePushAuth(session.server, session.token)
+  }, [session.server, session.token])
+
+  useEffect(() => {
+    if (!loadSettings().notifications) return
+    syncPush(apiRef.current).catch(() => {})
+  }, [session.server, session.token])
+
+  useEffect(() => {
+    if (sseStatus !== 'open') return
+    const pending = pendingPushActionRef.current
+    pendingPushActionRef.current = null
+    replayPending().then(() => {
+      if (pending) runPushActionRef.current?.(pending.action, pending.id)
+    })
+  }, [sseStatus, replayPending])
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined
+    const onMessage = (event) => {
+      const data = event.data || {}
+      if (data.type === 'cyrus-push-click') replayPendingRef.current?.()
+      if (data.type === 'cyrus-push-accept') runPushActionRef.current?.('accept', data.connection_id)
+      if (data.type === 'cyrus-push-reject') runPushActionRef.current?.('reject', data.connection_id)
+      if (data.type === 'cyrus-push-resubscribe' && loadSettings().notifications) {
+        syncPush(apiRef.current).catch(() => {})
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+
   useEffect(() => {
     const stale = loadConnection()
     if (!stale) return
     saveConnection(null)
+    const pending = pendingPushActionRef.current
+    if (pending && pending.action === 'accept' && pending.id === stale.id) return
     apiRef.current.disconnect(stale.id).catch(() => {})
   }, [])
 
@@ -580,6 +711,10 @@ export default function Workspace({ session, onLogout, onExpire }) {
     }
     try {
       transferRef.current?.dispose()
+    } catch {
+    }
+    try {
+      if (loadSettings().notifications) await disablePush(apiRef.current)
     } catch {
     }
     saveConnection(null)

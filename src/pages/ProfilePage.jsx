@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import Avatar from '../components/Avatar.jsx'
 import { formatDate, safeImageUrl, validAccent } from '../format.js'
 import { loadSettings, saveSettings } from '../storage.js'
+import { enablePush, disablePush, pushPermission, pushSupported } from '../push.js'
 import { LogOut, Save } from 'lucide-preact'
 
 const STATUS_OPTIONS = [
@@ -25,15 +26,50 @@ export default function ProfilePage({ api, me, toast, report, onSaved, onLogout 
   const [form, setForm] = useState(() => fromMe(me))
   const [busy, setBusy] = useState(false)
   const [settings, setSettings] = useState(() => loadSettings())
+  const [notifications, setNotifications] = useState(() => loadSettings().notifications)
+  const [permission, setPermission] = useState(() => pushPermission())
 
   function toggleForceTurn(value) {
-    setSettings(saveSettings({ forceTurn: value }))
+    setSettings(saveSettings({ ...loadSettings(), forceTurn: value }))
     toast(
       value
         ? 'Calls and transfers will always go through TURN.'
         : 'Calls and transfers can connect directly again.',
       'info',
     )
+  }
+
+  async function toggleNotifications(value) {
+    if (value) {
+      if (!pushSupported()) {
+        toast('This browser cannot show notifications.', 'error')
+        return
+      }
+      if (pushPermission() === 'denied') {
+        setPermission('denied')
+        toast('Notifications are blocked for this site. Allow them in your browser settings first.', 'error')
+        return
+      }
+      try {
+        await enablePush(api)
+      } catch (err) {
+        setPermission(pushPermission())
+        toast(err?.message || 'Could not turn on call notifications.', 'error')
+        return
+      }
+      setSettings(saveSettings({ ...loadSettings(), notifications: true }))
+      setNotifications(true)
+      setPermission(pushPermission())
+      toast('Call notifications are on for this device.', 'info')
+      return
+    }
+    try {
+      await disablePush(api)
+    } catch {
+    }
+    setSettings(saveSettings({ ...loadSettings(), notifications: false }))
+    setNotifications(false)
+    toast('Call notifications are off.', 'info')
   }
 
   function setField(field, value) {
@@ -285,6 +321,29 @@ export default function ProfilePage({ api, me, toast, report, onSaved, onLogout 
                 <span>
                   Send calls and file transfers through the TURN relay only, never a direct
                   connection. Applies to the next call or transfer. Saved on this device.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          <div class="card">
+            <h2>Notifications</h2>
+            <label class="switch">
+              <input
+                type="checkbox"
+                checked={notifications}
+                disabled={permission === 'unsupported'}
+                onChange={(event) => toggleNotifications(event.currentTarget.checked)}
+              />
+              <span class="switch-track" aria-hidden="true" />
+              <span class="switch-text">
+                <strong>Call notifications</strong>
+                <span>
+                  {permission === 'unsupported'
+                    ? 'This browser cannot show notifications.'
+                    : permission === 'denied'
+                      ? 'Notifications are blocked for this site. Allow them in your browser settings, then turn this on again.'
+                      : 'Get a system notification when someone calls or sends files, even when Cyrus is closed. Works per device.'}
                 </span>
               </span>
             </label>

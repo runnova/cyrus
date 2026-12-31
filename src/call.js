@@ -109,7 +109,7 @@ export class CallManager {
     }
     const video = Boolean(options?.video)
     try {
-      const res = await this.api.connect(peer)
+      const res = await this.api.connect(peer, { kind: 'call', video })
       this.signalsReady = false
       this.connectedAt = null
       this.setCall({
@@ -403,7 +403,7 @@ export class CallManager {
 
     if (evt.type === 'invited') {
       if (this.call) {
-        this.api.reject(data.connection_id).catch(() => {})
+        if (this.call.id !== data.connection_id) this.api.reject(data.connection_id).catch(() => {})
         return
       }
       this.signalsReady = false

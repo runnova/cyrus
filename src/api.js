@@ -100,11 +100,17 @@ export function createApi(server, token) {
     block: (username) => request('POST', `/block/${encodeURIComponent(username)}`),
     unblock: (username) => request('DELETE', `/block/${encodeURIComponent(username)}`),
 
-    connect: (username) => request('POST', `/connect/${encodeURIComponent(username)}`),
+    connect: (username, options) =>
+      request('POST', `/connect/${encodeURIComponent(username)}`, options || undefined),
     accept: (id) => request('POST', `/accept/${encodeURIComponent(id)}`),
     reject: (id) => request('POST', `/reject/${encodeURIComponent(id)}`),
     disconnect: (id) => request('DELETE', `/connections/${encodeURIComponent(id)}`),
+    connections: () => request('GET', '/connections'),
     signal: (connectionId, payload) => request('POST', '/signal', { connection_id: connectionId, payload }),
+
+    pushKey: () => request('GET', '/push/key'),
+    pushSubscribe: (subscription) => request('POST', '/push/subscribe', subscription),
+    pushUnsubscribe: (endpoint) => request('POST', '/push/unsubscribe', { endpoint }),
 
     listApps: () => request('GET', '/apps'),
     createApp: (name, perms) => request('POST', '/apps', { name, perms }),
@@ -123,7 +129,7 @@ export function createApi(server, token) {
 
     oauthRequest: (payload) => request('POST', '/oauth/request', payload, { gate: true }),
     oauthAuthorize: (payload) => request('POST', '/oauth/authorize', payload),
-    oauthToken: (payload) => request('POST', '/oauth/token', payload, { gate: true }),
+    oauthToken: (payload) => request('POST', '/oauth/token', payload),
     listOAuthGrants: () => request('GET', '/oauth/apps'),
     revokeOAuthGrant: (appId) => request('DELETE', `/oauth/apps/${encodeURIComponent(appId)}`),
   }

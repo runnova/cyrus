@@ -24,7 +24,11 @@ npm run preview  # serve dist/ at http://localhost:4173
 
 The server address is a field on the login screen and defaults to `https://darkdot.rotur.page`. The Cyrus server needs to be running for the client to do anything. In the server repo that's `./cyrus start`.
 
-Settings live in the client: the accent color and the "Always use TURN" toggle are in Profile, and the Apps page creates and revokes app tokens (subtokens scoped to `read`, `write`, `social` and `realtime` that die with the session). The Apps page also lists the developer apps you signed in to through a consent screen and lets you revoke them. The TURN toggle is saved on this device in localStorage.
+Settings live in the client: the accent color and the "Always use TURN" toggle are in Profile, and the Apps page creates and revokes app tokens (subtokens scoped to `read`, `write`, `social` and `realtime` that die with the session). The Apps page also lists the developer apps you signed in to through a consent screen and lets you revoke them. The TURN toggle and the "Call notifications" toggle are saved on this device in localStorage.
+
+### Call notifications
+
+Profile has a "Call notifications" switch: it registers the service worker (`public/sw.js`) and asks the browser for a push subscription, then the server keeps it (see the server README). When someone calls or offers a file transfer while Cyrus is closed, the browser shows a system notification with **Accept** and **Decline** buttons. Accept opens (or focuses) Cyrus and joins the call; Decline rejects the invite right from the notification, without opening the app, using the session the client mirrors to IndexedDB for the service worker. If the app is open but in a background tab, the invite arrives over SSE and the client shows the same notification locally. Notifications need a secure context (https or localhost) and a browser with the Push API.
 
 ### Developer page and sign-in
 
@@ -46,6 +50,7 @@ Browsers only allow microphone access on `https` or `localhost`, so for calling 
 index.html
 vite.config.js
 public/favicon.svg
+public/sw.js         service worker: push notifications, click actions, resubscribe
 src/
   main.jsx           entry, mounts App with the stylesheets
   app.jsx            session state, auth vs workspace
@@ -54,6 +59,7 @@ src/
   storage.js         session, call log and profile cache in localStorage
   contacts.js        chunked contact list stored in keys
   call.js            WebRTC peer connection + signaling state machine
+  push.js            push subscription, service worker messaging, local notifications
   format.js          small formatting/validation helpers
   perms.js           app permission labels and ordering
   components/        AuthScreen, ConsentScreen, Workspace, Sidebar, Avatar, CallOverlay, Toasts
