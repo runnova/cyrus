@@ -1,5 +1,5 @@
 import { PeerLink } from './peerlink.js'
-import { ICE_SERVERS } from '../call.js'
+import { rtcConfig } from '../call.js'
 
 export const CHANNELS = { chat: 1, file: 2, sys: 3 }
 export const TRANSFER_SIGNAL = 'cyrus-transfer'
@@ -39,7 +39,12 @@ export class TransferSession {
       }
     }
 
-    const link = new PeerLink({ channels: CHANNELS, iceServers: ICE_SERVERS })
+    const config = rtcConfig()
+    const link = new PeerLink({
+      channels: CHANNELS,
+      iceServers: config.iceServers,
+      iceTransportPolicy: config.iceTransportPolicy || 'all',
+    })
     this.link = link
 
     link.on('state', (state) => {

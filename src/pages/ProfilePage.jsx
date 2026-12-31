@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import Avatar from '../components/Avatar.jsx'
 import { formatDate, safeImageUrl, validAccent } from '../format.js'
+import { loadSettings, saveSettings } from '../storage.js'
 import { LogOut, Save } from 'lucide-preact'
 
 const STATUS_OPTIONS = [
@@ -23,6 +24,17 @@ function fromMe(me) {
 export default function ProfilePage({ api, me, toast, report, onSaved, onLogout }) {
   const [form, setForm] = useState(() => fromMe(me))
   const [busy, setBusy] = useState(false)
+  const [settings, setSettings] = useState(() => loadSettings())
+
+  function toggleForceTurn(value) {
+    setSettings(saveSettings({ forceTurn: value }))
+    toast(
+      value
+        ? 'Calls and transfers will always go through TURN.'
+        : 'Calls and transfers can connect directly again.',
+      'info',
+    )
+  }
 
   function setField(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -257,6 +269,25 @@ export default function ProfilePage({ api, me, toast, report, onSaved, onLogout 
                 <dd>{formatDate(me.created_at) || 'unknown'}</dd>
               </div>
             </dl>
+          </div>
+
+          <div class="card">
+            <h2>Connection</h2>
+            <label class="switch">
+              <input
+                type="checkbox"
+                checked={settings.forceTurn}
+                onChange={(event) => toggleForceTurn(event.currentTarget.checked)}
+              />
+              <span class="switch-track" aria-hidden="true" />
+              <span class="switch-text">
+                <strong>Always use TURN</strong>
+                <span>
+                  Send calls and file transfers through the TURN relay only, never a direct
+                  connection. Applies to the next call or transfer. Saved on this device.
+                </span>
+              </span>
+            </label>
           </div>
         </div>
       </div>

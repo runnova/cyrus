@@ -1,7 +1,27 @@
-export const DEFAULT_SERVER = 'http://localhost:8080'
+export const DEFAULT_SERVER = 'https://darkdot.rotur.page'
 
 const SESSION_KEY = 'cyrus.session'
 const CALLLOG_KEY = 'cyrus.calllog'
+const SETTINGS_KEY = 'cyrus.settings'
+
+export function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return { forceTurn: parsed?.forceTurn === true }
+  } catch {
+    return { forceTurn: false }
+  }
+}
+
+export function saveSettings(settings) {
+  const next = { forceTurn: settings?.forceTurn === true }
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+  } catch {
+  }
+  return next
+}
 
 export function normalizeServer(input) {
   let value = String(input || '').trim()

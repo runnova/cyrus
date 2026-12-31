@@ -1,3 +1,5 @@
+import { loadSettings } from './storage.js'
+
 export const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   {
@@ -6,6 +8,12 @@ export const ICE_SERVERS = [
     credential: 'ring',
   },
 ]
+
+export function rtcConfig() {
+  const config = { iceServers: ICE_SERVERS }
+  if (loadSettings().forceTurn) config.iceTransportPolicy = 'relay'
+  return config
+}
 
 function cameraConstraints(deviceId) {
   if (deviceId) {
@@ -551,7 +559,7 @@ export class CallManager {
     this.pendingCandidates = []
     this.videoSenderRef = null
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+    const pc = new RTCPeerConnection(rtcConfig())
     this.pc = pc
 
     pc.onicecandidate = (event) => {

@@ -109,6 +109,7 @@ export class PeerLink {
       queue = {},
       separateBulk = true,
       iceServers = [{ urls: 'stun:stun.l.google.com:19302' }],
+      iceTransportPolicy = 'all',
       gatherTimeoutMs = 4000,
       ackTimeoutMs = 5000,
       heartbeatMs = 4000,
@@ -116,7 +117,7 @@ export class PeerLink {
       reconnect = {}
     } = options
 
-    this.options = { iceServers, gatherTimeoutMs, ackTimeoutMs, heartbeatMs, maxMissedBeats }
+    this.options = { iceServers, iceTransportPolicy, gatherTimeoutMs, ackTimeoutMs, heartbeatMs, maxMissedBeats }
     this.queueOptions = queue
     this.separateBulk = separateBulk
     this.reconnectOptions = {
@@ -322,7 +323,10 @@ export class PeerLink {
   _createPeer(role) {
     this.role = role
     this.closing = false
-    const pc = new RTCPeerConnection({ iceServers: this.options.iceServers })
+    const pc = new RTCPeerConnection({
+      iceServers: this.options.iceServers,
+      iceTransportPolicy: this.options.iceTransportPolicy,
+    })
     this.pc = pc
 
     const dc = pc.createDataChannel('link', { negotiated: true, id: 0, ordered: true })
