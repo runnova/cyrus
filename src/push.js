@@ -127,15 +127,27 @@ const NOTIFICATION_ACTIONS = [
   { action: 'reject', title: 'Decline' },
 ]
 
+async function notificationShown(registration, tag) {
+  try {
+    if (!registration.getNotifications) return false
+    const list = await registration.getNotifications({ tag })
+    return Boolean(list && list.length)
+  } catch {
+    return false
+  }
+}
+
 export async function notifyLocal(data) {
   if (!data || !pushSupported() || Notification.permission !== 'granted') return
   try {
     const registration = await navigator.serviceWorker.getRegistration(baseUrl())
     if (!registration) return
     const content = localContent(data)
+    const tag = data.connection_id ? `cyrus-${data.connection_id}` : 'cyrus-call'
+    if (await notificationShown(registration, tag)) return
     await registration.showNotification(content.title, {
       body: content.body,
-      tag: data.connection_id ? `cyrus-${data.connection_id}` : 'cyrus-call',
+      tag,
       renotify: true,
       requireInteraction: true,
       actions: NOTIFICATION_ACTIONS,

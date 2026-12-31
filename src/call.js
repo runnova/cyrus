@@ -1,4 +1,4 @@
-import { loadSettings } from './storage.js'
+import { AUTO_SICNORP_SECONDS, loadSettings, loadSicnorp } from './storage.js'
 
 export const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -63,6 +63,12 @@ export class CallManager {
     this.videoSenderRef = null
     this.audio = null
     this.connectedAt = null
+    this.onPeerConnected = null
+    this.sicnorpSource = null
+    this.sicnorpContext = null
+    this.sicnorpTimer = null
+    this.sicnorpPlaying = false
+    this.autoSicnorpTimer = null
 
     this.pendingCandidates = []
     this.remoteReady = false
@@ -131,6 +137,7 @@ export class CallManager {
   async acceptIncoming() {
     const call = this.call
     if (!call || call.direction !== 'incoming' || call.state !== 'ringing') return
+    this.clearAutoSicnorp()
 
     this.signalsReady = false
     this.update({ state: 'connecting', ignored: false })
@@ -149,10 +156,113 @@ export class CallManager {
     }
   }
 
-  ignoreIncoming() {
+  clearAutoSicnorp() {
+    if (this.autoSicnorpTimer) {
+      clearTimeout(this.autoSicnorpTimer)
+      this.autoSicnorpTimer = null
+    }
+  }
+
+  armAutoSicnorp() {
+    this.clearAutoSicnorp()
+    this.autoSicnorpTimer = setTimeout(() => {
+      this.autoSicnorpTimer = null
+      const call = this.call
+      if (!call || call.direction !== 'incoming' || call.state !== 'ringing' || call.ignored) return
+      if (!loadSettings().sicnorpAuto) return
+      this.sicnorp()
+    }, AUTO_SICNORP_SECONDS * 1000)
+  }
+
+  sicnorp() {
     const call = this.call
     if (!call || call.direction !== 'incoming' || call.state !== 'ringing') return
-    this.update({ ignored: true })
+    this.clearAutoSicnorp()
+    const clip = loadSicnorp()
+    if (!clip) {
+      this.update({ ignored: true })
+      return
+    }
+
+    let context = null
+    try {
+      context = new (window.AudioContext || window.webkitAudioContext)()
+      context.resume?.().catch(() => {})
+    } catch {
+      context = null
+    }
+    this.playSicnorp(call, clip, context)
+  }
+
+  async playSicnorp(call, clip, context) {
+    let ctx = context
+    let buffer = null
+    try {
+      const data = await (await fetch(clip)).arrayBuffer()
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)()
+      buffer = await ctx.decodeAudioData(data)
+    } catch {
+      try {
+        ctx?.close?.()
+      } catch {
+      }
+      this.onError('Could not play the Sicnorp message.')
+      this.update({ ignored: true })
+      return
+    }
+    if (!this.call || this.call.id !== call.id) {
+      try {
+        ctx.close?.()
+      } catch {
+      }
+      return
+    }
+
+    const destination = ctx.createMediaStreamDestination()
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(destination)
+    source.onended = () => {
+      if (this.call && this.call.id === call.id) this.hangup()
+    }
+
+    this.signalsReady = false
+    this.sicnorpSource = source
+    this.sicnorpContext = ctx
+    this.sicnorpPlaying = true
+    this.localStream = destination.stream
+    this.update({
+      state: 'connecting',
+      ignored: false,
+      sicnorp: true,
+      muted: false,
+      video: false,
+      cameraOn: false,
+      screenOn: false,
+    })
+
+    this.sicnorpTimer = setTimeout(() => {
+      if (this.call && this.call.id === call.id && !this.connectedAt) this.finish('ended')
+    }, 15000)
+
+    try {
+      this.createPeer()
+      this.onPeerConnected = () => {
+        if (!this.call || this.call.id !== call.id) return
+        ctx.resume?.().catch(() => {})
+        try {
+          source.start()
+        } catch {
+        }
+      }
+      this.addLocalTracks()
+      await this.api.accept(call.id)
+      if (!this.call || this.call.id !== call.id) return
+      this.signalsReady = true
+      this.drainSignals()
+    } catch (err) {
+      this.fail(err)
+    }
   }
 
   hangup() {
@@ -425,6 +535,7 @@ export class CallManager {
         screenOn: false,
         peerVideo: true,
       })
+      this.armAutoSicnorp()
       return
     }
 
@@ -506,7 +617,7 @@ export class CallManager {
 
       if (wantsVideo && this.call && !this.call.video) this.update({ video: true })
 
-      if (wantsVideo && initialOffer && this.localStream && !this.localStream.getVideoTracks().length) {
+      if (wantsVideo && initialOffer && this.localStream && !this.sicnorpPlaying && !this.localStream.getVideoTracks().length) {
         try {
           const stream = await getCameraStream()
           if (!this.pc || this.pc !== pc) {
@@ -587,6 +698,9 @@ export class CallManager {
         if (!this.connectedAt) {
           this.connectedAt = Date.now()
           this.update({ state: 'active' })
+          const ready = this.onPeerConnected
+          this.onPeerConnected = null
+          if (ready) ready()
         }
       } else if (pc.connectionState === 'failed') {
         this.fail(new Error('Call failed'))
@@ -677,6 +791,29 @@ export class CallManager {
     this.cameraBeforeScreen = false
     this.videoSenderRef = null
     this.remoteStream = null
+
+    this.onPeerConnected = null
+    this.sicnorpPlaying = false
+    this.clearAutoSicnorp()
+    if (this.sicnorpTimer) {
+      clearTimeout(this.sicnorpTimer)
+      this.sicnorpTimer = null
+    }
+    if (this.sicnorpSource) {
+      this.sicnorpSource.onended = null
+      try {
+        this.sicnorpSource.stop()
+      } catch {
+      }
+      this.sicnorpSource = null
+    }
+    if (this.sicnorpContext) {
+      try {
+        this.sicnorpContext.close()
+      } catch {
+      }
+      this.sicnorpContext = null
+    }
 
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) track.stop()

@@ -3,6 +3,7 @@ import Avatar from '../components/Avatar.jsx'
 import { formatDate, safeImageUrl, validAccent } from '../format.js'
 import { loadSettings, saveSettings } from '../storage.js'
 import { enablePush, disablePush, pushPermission, pushSupported } from '../push.js'
+import SicnorpMessage from '../components/SicnorpMessage.jsx'
 import { LogOut, Save } from 'lucide-preact'
 
 const STATUS_OPTIONS = [
@@ -325,6 +326,8 @@ export default function ProfilePage({ api, me, toast, report, onSaved, onLogout 
               </span>
             </label>
           </div>
+
+          <SicnorpMessage toast={toast} />
 
           <div class="card">
             <h2>Notifications</h2>

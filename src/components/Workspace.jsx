@@ -871,7 +871,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         profile={callProfile}
         onAccept={() => callRef.current?.acceptIncoming()}
         onDecline={() => callRef.current?.hangup()}
-        onIgnore={() => callRef.current?.ignoreIncoming()}
+        onIgnore={() => callRef.current?.sicnorp()}
         onHangup={() => callRef.current?.hangup()}
         onToggleMute={() => callRef.current?.toggleMute()}
         onToggleCamera={() => callRef.current?.toggleCamera()}

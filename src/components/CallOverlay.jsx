@@ -73,6 +73,8 @@ export default function CallOverlay({
     status = call.direction === 'incoming' ? 'Incoming call' : 'Calling…'
   } else if (call.state === 'connecting') {
     status = 'Connecting…'
+  } else if (call.sicnorp) {
+    status = 'Sicnorping…'
   } else {
     const elapsed = call.connectedAt
       ? Math.max(0, Math.round((now - call.connectedAt) / 1000))

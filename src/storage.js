@@ -3,6 +3,9 @@ export const DEFAULT_SERVER = 'https://darkdot.rotur.page'
 const SESSION_KEY = 'cyrus.session'
 const CALLLOG_KEY = 'cyrus.calllog'
 const SETTINGS_KEY = 'cyrus.settings'
+const SICNORP_KEY = 'cyrus.sicnorp'
+export const SICNORP_MAX_SECONDS = 10
+export const AUTO_SICNORP_SECONDS = 30
 
 export function loadSettings() {
   try {
@@ -11,9 +14,10 @@ export function loadSettings() {
     return {
       forceTurn: parsed?.forceTurn === true,
       notifications: parsed?.notifications === true,
+      sicnorpAuto: parsed?.sicnorpAuto === true,
     }
   } catch {
-    return { forceTurn: false, notifications: false }
+    return { forceTurn: false, notifications: false, sicnorpAuto: false }
   }
 }
 
@@ -21,12 +25,38 @@ export function saveSettings(settings) {
   const next = {
     forceTurn: settings?.forceTurn === true,
     notifications: settings?.notifications === true,
+    sicnorpAuto: settings?.sicnorpAuto === true,
   }
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
   } catch {
   }
   return next
+}
+
+export function loadSicnorp() {
+  try {
+    const value = localStorage.getItem(SICNORP_KEY)
+    return typeof value === 'string' && value.startsWith('data:') ? value : ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveSicnorp(dataUrl) {
+  try {
+    localStorage.setItem(SICNORP_KEY, String(dataUrl))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function clearSicnorp() {
+  try {
+    localStorage.removeItem(SICNORP_KEY)
+  } catch {
+  }
 }
 
 export function normalizeServer(input) {

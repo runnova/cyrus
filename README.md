@@ -24,11 +24,15 @@ npm run preview  # serve dist/ at http://localhost:4173
 
 The server address is a field on the login screen and defaults to `https://darkdot.rotur.page`. The Cyrus server needs to be running for the client to do anything. In the server repo that's `./cyrus start`.
 
-Settings live in the client: the accent color and the "Always use TURN" toggle are in Profile, and the Apps page creates and revokes app tokens (subtokens scoped to `read`, `write`, `social` and `realtime` that die with the session). The Apps page also lists the developer apps you signed in to through a consent screen and lets you revoke them. The TURN toggle and the "Call notifications" toggle are saved on this device in localStorage.
+Settings live in the client: the accent color and the "Always use TURN" toggle are in Profile, and the Apps page creates and revokes app tokens (subtokens scoped to `read`, `write`, `social` and `realtime` that die with the session). The Apps page also lists the developer apps you signed in to through a consent screen and lets you revoke them. The TURN toggle, the "Call notifications" toggle, the Sicnorp message and its "Auto Sicnorp" toggle are saved on this device in localStorage.
+
+### Sicnorp
+
+Profile has a "Sicnorp message" card for recording a clip of up to 10 seconds. When a call rings, the third button on the incoming overlay (blue, `#4d1ae4`) is **Sicnorp**: with a clip saved the call connects, plays the clip to the caller and hangs up when it ends; with no clip it just hides the call without answering. Turning on **Auto Sicnorp** does the same thing on its own after 30 seconds of an unanswered call.
 
 ### Call notifications
 
-Profile has a "Call notifications" switch: it registers the service worker (`public/sw.js`) and asks the browser for a push subscription, then the server keeps it (see the server README). When someone calls or offers a file transfer while Cyrus is closed, the browser shows a system notification with **Accept** and **Decline** buttons. Accept opens (or focuses) Cyrus and joins the call; Decline rejects the invite right from the notification, without opening the app, using the session the client mirrors to IndexedDB for the service worker. If the app is open but in a background tab, the invite arrives over SSE and the client shows the same notification locally. Notifications need a secure context (https or localhost) and a browser with the Push API.
+Profile has a "Call notifications" switch: it registers the service worker (`public/sw.js`) and asks the browser for a push subscription, then the server keeps it (see the server README). When someone calls or offers a file transfer while Cyrus is closed, the browser shows a system notification with **Accept** and **Decline** buttons. Accept opens (or focuses) Cyrus and joins the call; Decline rejects the invite right from the notification, without opening the app, using the session the client mirrors to IndexedDB for the service worker. The server pushes every invite, open app or not: the service worker only shows the notification when no Cyrus window is visible and no notification for that connection is already on screen. If the app is open but in a background tab, the invite arrives over SSE and the client shows the same notification locally (and skips it if the push already did). Notifications need a secure context (https or localhost) and a browser with the Push API.
 
 ### Developer page and sign-in
 

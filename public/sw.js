@@ -37,12 +37,16 @@ function notificationFor(data) {
   }
 }
 
+function notificationTag(data) {
+  return data.connection_id ? `cyrus-${data.connection_id}` : 'cyrus-call'
+}
+
 async function showPush(data) {
   const content = notificationFor(data)
   const scope = self.registration.scope
   const options = {
     body: content.body,
-    tag: data.connection_id ? `cyrus-${data.connection_id}` : 'cyrus-call',
+    tag: notificationTag(data),
     renotify: true,
     requireInteraction: content.requireInteraction,
     icon: new URL('cyrus.png', scope).href,
@@ -58,6 +62,20 @@ async function showPush(data) {
   await self.registration.showNotification(content.title, options)
 }
 
+async function pushIsHandled(data) {
+  try {
+    const windows = await scopeClients()
+    if (windows.some((client) => client.visibilityState === 'visible')) return true
+  } catch {
+  }
+  try {
+    const existing = await self.registration.getNotifications({ tag: notificationTag(data) })
+    if (existing && existing.length) return true
+  } catch {
+  }
+  return false
+}
+
 self.addEventListener('push', (event) => {
   let data = {}
   try {
@@ -65,7 +83,12 @@ self.addEventListener('push', (event) => {
   } catch {
     data = {}
   }
-  event.waitUntil(showPush(data))
+  event.waitUntil(
+    (async () => {
+      if (await pushIsHandled(data)) return
+      await showPush(data)
+    })(),
+  )
 })
 
 async function scopeClients() {

@@ -339,6 +339,21 @@
   color: var(--text-faint);
 }
 
+.sicnorp-clip {
+  width: 100%;
+  margin-bottom: 0.8rem;
+}
+
+.sicnorp-recording {
+  margin: 0.6rem 0 0;
+  font-size: 0.78rem;
+  color: var(--bad);
+}
+
+.sicnorp-auto {
+  margin-top: 0.9rem;
+}
+
 .profile-side {
   display: flex;
   flex-direction: column;

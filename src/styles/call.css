@@ -104,12 +104,12 @@
 }
 
 .call-btn.ignore {
-    background: color-mix(in srgb, #5b9df5 82%, #000);
-    color: #06152b;
+    background: #4d1ae4;
+    color: #f1ecff;
 }
 
 .call-btn.ignore:hover {
-    background: color-mix(in srgb, #5b9df5 82%, #000);
+    background: #4d1ae4;
     filter: brightness(1.12);
 }
 
@@ -252,8 +252,8 @@
 }
 
 .call-action.ignore .call-action-icon {
-    background: color-mix(in srgb, #5b9df5 82%, #000);
-    color: #06152b;
+    background: #4d1ae4;
+    color: #f1ecff;
 }
 
 .call-action-label {
