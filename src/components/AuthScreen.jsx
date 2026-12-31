@@ -16,6 +16,7 @@ function rememberedServer() {
 }
 
 function loginError(err) {
+  if (err?.code === 'turnstile') return 'Human verification failed. Try again.'
   if (err?.status === 0) return 'Could not reach that server. Is Cyrus running?'
   if (err?.status === 401) return 'Wrong username or password.'
   if (err?.status === 409) return 'Too many active sessions. Log out somewhere else first.'
@@ -25,6 +26,7 @@ function loginError(err) {
 }
 
 function registerError(err) {
+  if (err?.code === 'turnstile') return 'Human verification failed. Try again.'
   if (err?.status === 0) return 'Could not reach that server. Is Cyrus running?'
   if (err?.status === 400) return 'Check the fields: username 2-30 chars, valid email, password 8+ chars.'
   if (err?.status === 409) {
@@ -33,6 +35,7 @@ function registerError(err) {
     return err.message
   }
   if (err?.status === 429) return 'Rate limited: registration allows 3 tries a day per email and IP.'
+  if (err?.status === 403 && /invite/i.test(err.message)) return 'That invite code is not valid, already used, or revoked.'
   if (err?.status === 403) return 'Registration is not allowed for that username or email.'
   return err?.message || 'Registration failed.'
 }
@@ -43,6 +46,7 @@ export default function AuthScreen({ notice, onLogin }) {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [invite, setInvite] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
@@ -82,6 +86,10 @@ export default function AuthScreen({ notice, onLogin }) {
         setError('Passwords must be 8-100 characters.')
         return
       }
+      if (!invite.trim()) {
+        setError('This server is invite only. Enter the invite code from its admin.')
+        return
+      }
     }
 
     setBusy(true)
@@ -89,7 +97,7 @@ export default function AuthScreen({ notice, onLogin }) {
     try {
       const api = createApi(serverUrl, null)
       if (mode === 'register') {
-        await api.register(mail, name, password)
+        await api.register(mail, name, password, invite.trim())
         try {
           localStorage.setItem(SERVER_KEY, serverUrl)
         } catch {
@@ -97,6 +105,7 @@ export default function AuthScreen({ notice, onLogin }) {
         setMode('login')
         setPassword('')
         setEmail('')
+        setInvite('')
         setInfo(`Account created. Log in as ${name}.`)
       } else {
         const result = await api.login(name, password)
@@ -185,6 +194,19 @@ export default function AuthScreen({ notice, onLogin }) {
             </label>
           )}
 
+          {mode === 'register' && (
+            <label class="field">
+              <span>Invite code</span>
+              <input
+                value={invite}
+                onInput={(event) => setInvite(event.currentTarget.value)}
+                autocomplete="off"
+                spellcheck={false}
+                placeholder="from the server admin"
+              />
+            </label>
+          )}
+
           <label class="field">
             <span>Password</span>
             <input
@@ -204,7 +226,7 @@ export default function AuthScreen({ notice, onLogin }) {
         <p class="auth-hint">
           {mode === 'login'
             ? 'Don’t have an account yet? Register on the same server.'
-            : 'Registering creates the account on the server above. Logins and calls are peer to peer after that.'}
+            : 'Registering creates the account on the server above and needs an invite code from its admin. Logins and calls are peer to peer after that.'}
         </p>
       </div>
         </div>

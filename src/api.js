@@ -1,8 +1,11 @@
+import { getGateToken } from './turnstile.js'
+
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code = '') {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -30,6 +33,10 @@ export function createApi(server, token) {
   async function request(method, path, body, options = {}) {
     const headers = { ...hostHeaders }
     if (token) headers.Authorization = `Bearer ${token}`
+    if (options.gate) {
+      const gateToken = await getGateToken(base, options.signal)
+      if (gateToken) headers['X-Turnstile-Token'] = gateToken
+    }
 
     let payload
     if (body !== undefined) {
@@ -59,7 +66,7 @@ export function createApi(server, token) {
 
     if (!res.ok) {
       const message = (data && data.error) || `request failed (${res.status})`
-      throw new ApiError(res.status, message)
+      throw new ApiError(res.status, message, data?.code || '')
     }
 
     return data
@@ -69,8 +76,9 @@ export function createApi(server, token) {
     server: base,
     request,
 
-    register: (email, username, password) => request('POST', '/register', { email, username, password }),
-    login: (username, password) => request('POST', '/login', { username, password }),
+    register: (email, username, password, invite) =>
+      request('POST', '/register', { email, username, password, invite }, { gate: true }),
+    login: (username, password) => request('POST', '/login', { username, password }, { gate: true }),
     logout: () => request('POST', '/logout'),
 
     me: () => request('GET', '/me'),
@@ -113,9 +121,9 @@ export function createApi(server, token) {
     unbanDevAppUser: (id, username) =>
       request('DELETE', `/dev/apps/${encodeURIComponent(id)}/bans/${encodeURIComponent(username)}`),
 
-    oauthRequest: (payload) => request('POST', '/oauth/request', payload),
+    oauthRequest: (payload) => request('POST', '/oauth/request', payload, { gate: true }),
     oauthAuthorize: (payload) => request('POST', '/oauth/authorize', payload),
-    oauthToken: (payload) => request('POST', '/oauth/token', payload),
+    oauthToken: (payload) => request('POST', '/oauth/token', payload, { gate: true }),
     listOAuthGrants: () => request('GET', '/oauth/apps'),
     revokeOAuthGrant: (appId) => request('DELETE', `/oauth/apps/${encodeURIComponent(appId)}`),
   }
