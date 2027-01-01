@@ -19,6 +19,7 @@ import {
   loadSettings,
 } from '../storage.js'
 import { syncPush, disablePush, notifyLocal, closeNotification, savePushAuth } from '../push.js'
+import { play } from '../sounds.js'
 import { sameName, validAccent, validUsername } from '../format.js'
 
 import Sidebar from './Sidebar.jsx'
@@ -30,6 +31,7 @@ import CallsPage from '../pages/CallsPage.jsx'
 import TransfersPage from '../pages/TransfersPage.jsx'
 import BlockedPage from '../pages/BlockedPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
+import SettingsPage from '../pages/SettingsPage.jsx'
 import AppsPage from '../pages/AppsPage.jsx'
 import DeveloperPage from '../pages/DeveloperPage.jsx'
 
@@ -91,6 +93,8 @@ export default function Workspace({ session, onLogout, onExpire }) {
   )
 
   const [me, setMe] = useState(() => cached?.me || null)
+  const meRef = useRef(me)
+  meRef.current = me
   const [loading, setLoading] = useState(() => !cached?.me)
   const [loadError, setLoadError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -226,6 +230,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
   if (!callRef.current) {
     callRef.current = new CallManager({
       api: apiRef.current,
+      getSelf: () => meRef.current?.username || '',
       onChange: (snapshot) => setCall(snapshot),
       onEnd: (record) => {
         closeNotification(`cyrus-${record.id}`)
@@ -363,6 +368,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         readTransferIntent(apiRef.current, from).then((intent) => {
           if (intent && inviteId) {
             if (transfers?.receiveInvite({ id: inviteId, peer: from })) {
+              play('incoming-transfer')
               toast(`${from} wants to send you files`, 'info')
               if (away && loadSettings().notifications && inviteId) {
                 notifyLocal({ type: 'invited', kind: 'transfer', from, connection_id: inviteId })
@@ -370,7 +376,14 @@ export default function Workspace({ session, onLogout, onExpire }) {
             }
             return
           }
-          toast(`${from} is calling you`, 'call')
+          const joiners = Array.isArray(evt.data?.members) ? evt.data.members.filter(Boolean) : []
+          const otherCount = joiners.filter((name) => String(name).toLowerCase() !== String(from).toLowerCase()).length
+          toast(
+            otherCount > 0
+              ? `${from} and ${otherCount} other${otherCount === 1 ? '' : 's'} are calling you`
+              : `${from} is calling you`,
+            'call',
+          )
           if (away && loadSettings().notifications && inviteId) {
             notifyLocal({
               type: 'invited',
@@ -388,7 +401,9 @@ export default function Workspace({ session, onLogout, onExpire }) {
 
       if (evt.type === 'accepted' || evt.type === 'disconnected') {
         if (activePeer) refreshPeer(activePeer)
+        if (evt.type === 'accepted' && evt.data?.username) refreshPeer(evt.data.username)
       }
+      if (evt.type === 'member_invited' && evt.data?.username) refreshPeer(evt.data.username)
 
       manager?.handleEvent(evt)
     },
@@ -413,6 +428,27 @@ export default function Workspace({ session, onLogout, onExpire }) {
             from: row.peer,
             kind: row.kind,
             video: Boolean(row.video),
+          },
+        })
+      }
+    } catch (err) {
+      if (err?.status === 401) failSession('Your session is no longer valid. Log in again.')
+    }
+    try {
+      const res = await apiRef.current.listConferences()
+      const invites = Array.isArray(res?.invites) ? res.invites : []
+      for (const row of invites) {
+        if (!row || !row.id) continue
+        if (callRef.current?.call?.id === row.id) continue
+        if (transferRef.current?.ownsConnection(row.id)) continue
+        handleEvent({
+          type: 'invited',
+          data: {
+            connection_id: row.id,
+            from: row.from,
+            kind: 'call',
+            video: Boolean(row.video),
+            members: Array.isArray(row.members) ? row.members : [],
           },
         })
       }
@@ -447,6 +483,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
       if (!action || !connectionId) return
       if (action === 'reject') {
         apiRef.current.disconnect(connectionId).catch(() => {})
+        apiRef.current.leaveConference(connectionId).catch(() => {})
         handleEvent({ type: 'disconnected', data: { connection_id: connectionId } })
         for (let attempt = 0; attempt < 15; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 100))
@@ -695,6 +732,22 @@ export default function Workspace({ session, onLogout, onExpire }) {
     callRef.current?.startOutgoing(username, { video: true })
   }, [])
 
+  const inviteToCall = useCallback(async (username) => {
+    const manager = callRef.current
+    if (!manager) return false
+    return manager.invite(username)
+  }, [])
+
+  const loadCallCandidates = useCallback(async () => {
+    try {
+      const res = await apiRef.current.conferenceCandidates()
+      return Array.isArray(res?.users) ? res.users : []
+    } catch (err) {
+      if (err?.status === 401) failSession('Your session expired. Log in again.')
+      return []
+    }
+  }, [failSession])
+
   const handleProfileSaved = useCallback((fresh) => {
     setMe(fresh)
   }, [])
@@ -820,6 +873,8 @@ export default function Workspace({ session, onLogout, onExpire }) {
     content = <AppsPage api={apiRef.current} toast={toast} report={report} />
   } else if (page === 'developer') {
     content = <DeveloperPage api={apiRef.current} toast={toast} report={report} />
+  } else if (page === 'settings') {
+    content = <SettingsPage api={apiRef.current} toast={toast} />
   } else {
     content = (
       <ProfilePage
@@ -829,6 +884,7 @@ export default function Workspace({ session, onLogout, onExpire }) {
         report={report}
         onSaved={handleProfileSaved}
         onLogout={handleLogout}
+        onOpenSettings={() => setPage('settings')}
       />
     )
   }
@@ -869,6 +925,9 @@ export default function Workspace({ session, onLogout, onExpire }) {
       <CallOverlay
         call={call}
         profile={callProfile}
+        self={me?.username}
+        profiles={profiles}
+        contacts={contacts}
         onAccept={() => callRef.current?.acceptIncoming()}
         onDecline={() => callRef.current?.hangup()}
         onIgnore={() => callRef.current?.sicnorp()}
@@ -877,6 +936,9 @@ export default function Workspace({ session, onLogout, onExpire }) {
         onToggleCamera={() => callRef.current?.toggleCamera()}
         onToggleScreen={() => callRef.current?.toggleScreen()}
         onCycleCamera={() => callRef.current?.cycleCamera()}
+        onInvite={inviteToCall}
+        onAddContact={addContact}
+        onLoadCandidates={loadCallCandidates}
       />
 
       <TransferDialog snapshot={transfer} {...transferHandlers} />

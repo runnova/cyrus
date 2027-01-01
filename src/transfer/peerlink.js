@@ -235,6 +235,42 @@ export class PeerLink {
     return this._dispatch(channel, Kind.BINARY, await toBytes(data), options)
   }
 
+  // Unqueued binary send for bulk file chunks. Writes straight to the bulk
+  // channel when it is open (so control traffic never waits behind it) and
+  // returns false when the channel already has `limit` bytes buffered, letting
+  // the caller pick another link or wait.
+  fastBinary(channel, data, limit = 2 * 1024 * 1024) {
+    if (this.state !== 'connected') return false
+    const dc = this.bulk?.readyState === 'open' ? this.bulk : this.dc?.readyState === 'open' ? this.dc : null
+    if (!dc) return false
+    if (dc.bufferedAmount > limit) return false
+    const bytes =
+      data instanceof Uint8Array
+        ? data
+        : ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : data instanceof ArrayBuffer
+            ? new Uint8Array(data)
+            : null
+    if (!bytes) throw new TypeError('fastBinary needs binary data')
+    const packet = Packet.encode(Kind.BINARY, this._resolveChannel(channel), this._nextId(), 0, bytes)
+    if (packet.byteLength > this.maxMessage()) {
+      throw new RangeError(`packet of ${packet.byteLength} bytes exceeds the ${this.maxMessage()} byte limit`)
+    }
+    dc.send(packet)
+    return true
+  }
+
+  laneBuffered() {
+    if (this.state !== 'connected') return null
+    const dc = this.bulk?.readyState === 'open' ? this.bulk : this.dc?.readyState === 'open' ? this.dc : null
+    return dc ? dc.bufferedAmount : null
+  }
+
+  maxMessage() {
+    return this.pc?.sctp?.maxMessageSize || FALLBACK_MAX_MESSAGE
+  }
+
   close(reason = 'closed locally') {
     if (!this.pc && !this.dc) return
     this._teardown('closed', reason)

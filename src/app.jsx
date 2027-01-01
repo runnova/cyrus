@@ -4,6 +4,7 @@ import ConsentScreen, { clearAuthorizeURL, readAuthorizeParams } from './compone
 import Workspace from './components/Workspace.jsx'
 import { loadSession, saveSession, clearSession, serverOverride } from './storage.js'
 import { clearPushAuth } from './push.js'
+import { unlockSounds } from './sounds.js'
 
 const AUTHORIZE_NOTICE = 'Sign in to continue to the app that sent you here.'
 
@@ -25,6 +26,20 @@ export default function App() {
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  useEffect(() => {
+    function prime() {
+      unlockSounds()
+      window.removeEventListener('pointerdown', prime, true)
+      window.removeEventListener('keydown', prime, true)
+    }
+    window.addEventListener('pointerdown', prime, true)
+    window.addEventListener('keydown', prime, true)
+    return () => {
+      window.removeEventListener('pointerdown', prime, true)
+      window.removeEventListener('keydown', prime, true)
+    }
   }, [])
 
   function handleLogin(next) {

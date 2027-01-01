@@ -1,10 +1,21 @@
 import { writeFile } from './vfs'
 
 const CHUNK_MAX = 256 * 1024
-const ACK_EVERY = 1024 * 1024
-const WINDOW = 8 * 1024 * 1024
+const HEADER_BYTES = 14
+const ACK_EVERY = 256 * 1024
+const ACK_MS = 100
+const WINDOW = 16 * 1024 * 1024
+const FAST_LIMIT = 2 * 1024 * 1024
+const WORKERS = 12
 const OFFSET_BYTES = 8
 const RESYNC_GAP_MS = 500
+const GAP_WAIT_MS = 2500
+
+function linkTargetFor(size) {
+  if (size < 2 * 1024 * 1024) return 1
+  if (size < 16 * 1024 * 1024) return 3
+  return 6
+}
 const flip = { out: 'in', in: 'out' }
 const canStream = 'showSaveFilePicker' in window
 
@@ -20,7 +31,7 @@ function fileId(file) {
 
 export class Transfer {
   constructor(session, onChange, onError) {
-    Object.assign(this, { session, onChange, onError, out: null, in: null, wake: null })
+    Object.assign(this, { session, onChange, onError, out: null, in: null, waiters: new Set() })
   }
 
   push() {
@@ -32,15 +43,26 @@ export class Transfer {
   }
 
   wakeSend() {
-    const wake = this.wake
-    this.wake = null
-    wake?.()
+    const waiters = [...this.waiters]
+    this.waiters.clear()
+    for (const wake of waiters) wake()
   }
 
-  wait() {
+  wait(ms) {
     return new Promise((resolve) => {
-      this.wake = resolve
+      const done = () => {
+        this.waiters.delete(done)
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = ms ? setTimeout(done, ms) : null
+      this.waiters.add(done)
     })
+  }
+
+  links() {
+    if (typeof this.session.fileLinks === 'function') return this.session.fileLinks()
+    return this.session.link?.connected ? [this.session.link] : []
   }
 
   offer(file) {
@@ -67,6 +89,7 @@ export class Transfer {
     const o = this.out
     if (!o || o.offered || this.session.state !== 'connected') return
     o.offered = true
+    this.session.ensureLinks?.(linkTargetFor(o.size))
     this.sys({ type: 'offer', id: o.id, name: o.name, size: o.size, mime: o.mime || '' })
   }
 
@@ -79,7 +102,15 @@ export class Transfer {
       if (e.name === 'AbortError') return
     }
     if (this.in !== i) return i.writer?.abort?.()
-    Object.assign(i, { status: 'receiving', queue: Promise.resolve(), chunks: [] })
+    Object.assign(i, {
+      status: 'receiving',
+      queue: Promise.resolve(),
+      chunks: [],
+      buffer: new Map(),
+      gapTimer: null,
+      progressAt: Date.now(),
+      ackAt: 0,
+    })
     this.sys({ type: 'accept', offset: 0 })
     if (!i.size) await this.step(i, 0)
     this.push()
@@ -142,6 +173,11 @@ export class Transfer {
       inc.paused = false
       inc.peerPaused = false
       inc.acked = inc.received
+      inc.buffer = new Map()
+      inc.queue = Promise.resolve()
+      inc.gapTimer = null
+      inc.progressAt = Date.now()
+      inc.ackAt = 0
       this.in = inc
     }
     this.push()
@@ -157,6 +193,7 @@ export class Transfer {
   drop(dir) {
     const t = this[dir]
     this[dir] = null
+    clearTimeout(t?.gapTimer)
     t?.writer?.abort?.().catch(() => {})
     if (t?.url) URL.revokeObjectURL(t.url)
     this.wakeSend()
@@ -185,6 +222,9 @@ export class Transfer {
         existing.paused = false
         existing.peerPaused = false
         existing.acked = existing.received
+        existing.buffer = new Map()
+        existing.progressAt = Date.now()
+        existing.ackAt = 0
         this.sys({ type: 'accept', offset: existing.received })
         this.push()
         return
@@ -244,41 +284,84 @@ export class Transfer {
   async run() {
     const o = this.out
     if (!o || o.running || o.status !== 'sending') return
-    const link = this.session.link
-    if (!link) return
+    if (!this.session.link) return
     o.running = true
-    const size = Math.max(1024, Math.min(CHUNK_MAX, (link.pc?.sctp?.maxMessageSize || 65536) - 14 - OFFSET_BYTES))
     try {
-      while (this.out === o && o.status === 'sending' && o.acked < o.size) {
-        const linkNow = this.session.link
-        if (
-          !linkNow ||
-          this.session.state !== 'connected' ||
-          o.paused ||
-          o.peerPaused ||
-          o.sent - o.acked >= WINDOW
-        ) {
-          await this.wait()
-          continue
-        }
-        const pos = o.sent
-        const end = Math.min(o.size, pos + size)
-        const gen = o.gen
-        const chunk = new Uint8Array(OFFSET_BYTES + end - pos)
-        new DataView(chunk.buffer).setFloat64(0, pos)
-        chunk.set(new Uint8Array(await o.file.slice(pos, end).arrayBuffer()), OFFSET_BYTES)
-        if (this.out !== o || o.gen !== gen) continue
-        await linkNow.sendBinary('file', chunk)
-        if (this.out !== o) return
-        if (o.gen === gen) o.sent = end
-      }
-    } catch (e) {
-      if (this.out !== o) return
-      if (this.session.ended || this.session.closed || this.session.state === 'failed') return
-      this.onError(e)
-      this.cancel('out')
+      const workers = []
+      for (let i = 0; i < WORKERS; i++) workers.push(this.pump(o))
+      await Promise.all(workers)
     } finally {
       o.running = false
+    }
+  }
+
+  pickLink() {
+    let best = null
+    let low = FAST_LIMIT
+    for (const link of this.links()) {
+      const buffered = link.laneBuffered?.('file')
+      if (buffered === null || buffered === undefined || buffered >= low) continue
+      low = buffered
+      best = link
+    }
+    return best
+  }
+
+  chunkSize(link) {
+    return Math.max(1024, Math.min(CHUNK_MAX, (link.maxMessage?.() || 65536) - HEADER_BYTES - OFFSET_BYTES))
+  }
+
+  async pump(o) {
+    while (this.out === o && o.status === 'sending' && o.acked < o.size) {
+      if (this.session.state !== 'connected' || o.paused || o.peerPaused) {
+        await this.wait(15)
+        continue
+      }
+      if (o.sent >= o.size || o.sent - o.acked >= WINDOW) {
+        await this.wait(20)
+        continue
+      }
+      const link = this.pickLink()
+      if (!link) {
+        await this.wait(8)
+        continue
+      }
+      const pos = o.sent
+      const end = Math.min(o.size, pos + this.chunkSize(link))
+      o.sent = end
+      const gen = o.gen
+      let chunk
+      try {
+        chunk = new Uint8Array(OFFSET_BYTES + end - pos)
+        new DataView(chunk.buffer).setFloat64(0, pos)
+        chunk.set(new Uint8Array(await o.file.slice(pos, end).arrayBuffer()), OFFSET_BYTES)
+      } catch (e) {
+        if (this.out !== o) return
+        this.onError(e)
+        this.cancel('out')
+        return
+      }
+      if (this.out !== o || o.status !== 'sending') return
+      // resync rewound o.sent while we were reading: drop this chunk
+      if (o.gen !== gen) continue
+      while (this.out === o && o.status === 'sending' && o.gen === gen) {
+        if (this.session.state !== 'connected' || o.paused || o.peerPaused) {
+          await this.wait(15)
+          continue
+        }
+        const target = this.pickLink()
+        if (target) {
+          try {
+            if (target.fastBinary?.('file', chunk, FAST_LIMIT)) break
+          } catch (e) {
+            if (this.out !== o) return
+            this.onError(e)
+            this.cancel('out')
+            return
+          }
+        }
+        await this.wait(target ? 4 : 8)
+      }
     }
   }
 
@@ -290,29 +373,48 @@ export class Transfer {
     const offset = new DataView(view.buffer, view.byteOffset, OFFSET_BYTES).getFloat64(0)
     if (!Number.isFinite(offset) || offset < 0) return
     i.queue = i.queue
-      .then(async () => {
-        if (this.in !== i || i.status !== 'receiving') return
-        let data = view.subarray(OFFSET_BYTES)
-        if (offset > i.received) {
-          this.requestResync(i)
-          return
-        }
-        if (offset + data.byteLength <= i.received) return
-        if (offset < i.received) data = data.subarray(i.received - offset)
-        if (i.received + data.byteLength > i.size) {
-          this.onError(new Error('The sender sent more data than the file size.'))
-          this.cancel('in')
-          return
-        }
-        if (i.writer) await i.writer.write(data)
-        else i.chunks.push(data.slice())
-        await this.step(i, data.byteLength)
-      })
+      .then(() => this.intake(i, offset, view.subarray(OFFSET_BYTES)))
       .catch((e) => {
         if (this.in !== i) return
         this.onError(e)
         this.cancel('in')
       })
+  }
+
+  async intake(i, offset, data) {
+    if (this.in !== i || i.status !== 'receiving') return
+    if (offset + data.byteLength > i.size) {
+      this.onError(new Error('The sender sent more data than the file size.'))
+      this.cancel('in')
+      return
+    }
+    if (offset + data.byteLength <= i.received) return
+    const start = Math.max(offset, i.received)
+    const trimmed = start === offset ? data : data.subarray(start - offset)
+    const existing = i.buffer.get(start)
+    if (!existing || existing.byteLength < trimmed.byteLength) i.buffer.set(start, trimmed)
+    await this.drain(i)
+  }
+
+  async drain(i) {
+    while (this.in === i && i.status === 'receiving') {
+      const data = i.buffer.get(i.received)
+      if (!data) break
+      i.buffer.delete(i.received)
+      if (i.writer) await i.writer.write(data)
+      else i.chunks.push(data.slice())
+      await this.step(i, data.byteLength)
+    }
+    if (this.in === i && i.status === 'receiving' && i.buffer.size) {
+      if (!i.gapTimer) {
+        i.gapTimer = setTimeout(() => {
+          i.gapTimer = null
+          if (this.in !== i || i.status !== 'receiving' || !i.buffer.size) return
+          this.requestResync(i)
+          this.drain(i).catch(() => {})
+        }, GAP_WAIT_MS)
+      }
+    }
   }
 
   requestResync(i) {
@@ -324,9 +426,12 @@ export class Transfer {
 
   async step(i, n) {
     i.received += n
+    i.progressAt = Date.now()
     const final = i.received === i.size
-    if (!final && i.received - i.acked < ACK_EVERY) return
-    if (final) {
+    if (!final) {
+      const sinceAck = Date.now() - (i.ackAt || 0)
+      if (i.received - i.acked < ACK_EVERY && sinceAck < ACK_MS) return
+    } else {
       try {
         if (i.writer) {
           await i.writer.close()
@@ -348,10 +453,14 @@ export class Transfer {
         return
       }
       if (this.in !== i) return
+      clearTimeout(i.gapTimer)
+      i.gapTimer = null
       i.chunks = null
+      i.buffer = new Map()
       i.status = 'done'
     }
     i.acked = i.received
+    i.ackAt = Date.now()
     this.sys({ type: 'ack', bytes: i.received })
     this.push()
   }

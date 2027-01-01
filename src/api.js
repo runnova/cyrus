@@ -108,6 +108,17 @@ export function createApi(server, token) {
     connections: () => request('GET', '/connections'),
     signal: (connectionId, payload) => request('POST', '/signal', { connection_id: connectionId, payload }),
 
+    createConference: (username, options) =>
+      request('POST', '/conferences', { username, video: Boolean(options?.video) }),
+    listConferences: () => request('GET', '/conferences'),
+    conferenceCandidates: () => request('GET', '/conferences/candidates'),
+    acceptConference: (id) => request('POST', `/conferences/${encodeURIComponent(id)}/accept`),
+    inviteToConference: (id, username) =>
+      request('POST', `/conferences/${encodeURIComponent(id)}/invite`, { username }),
+    conferenceSignal: (id, to, payload) =>
+      request('POST', `/conferences/${encodeURIComponent(id)}/signal`, { to, payload }),
+    leaveConference: (id) => request('DELETE', `/conferences/${encodeURIComponent(id)}`),
+
     pushKey: () => request('GET', '/push/key'),
     pushSubscribe: (subscription) => request('POST', '/push/subscribe', subscription),
     pushUnsubscribe: (endpoint) => request('POST', '/push/unsubscribe', { endpoint }),

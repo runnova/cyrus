@@ -26,7 +26,16 @@ export default function CallsPage({ call, callLog, profiles, onClear }) {
       {call && (
         <div class="live-note">
           <span class="live-dot" />
-          A call with <strong>@{call.peer}</strong> is happening right now. Use the call card in the corner.
+          {Array.isArray(call.members) && call.members.length > 2 ? (
+            <span>
+              A call with <strong>@{call.peer}</strong> and {call.members.length - 2} other
+              {call.members.length - 2 === 1 ? '' : 's'} is happening right now. Use the call card in the corner.
+            </span>
+          ) : (
+            <span>
+              A call with <strong>@{call.peer}</strong> is happening right now. Use the call card in the corner.
+            </span>
+          )}
         </div>
       )}
 
@@ -43,6 +52,9 @@ export default function CallsPage({ call, callLog, profiles, onClear }) {
           {callLog.map((entry, index) => {
             const profile = profiles[String(entry.peer).toLowerCase()]
             const Icon = entry.direction === 'incoming' ? PhoneIncoming : PhoneOutgoing
+            const memberCount = Array.isArray(entry.members) ? entry.members.length : 0
+            const others = memberCount > 2 ? memberCount - 1 : 0
+            const othersText = others > 0 ? ` and ${others} other${others === 1 ? '' : 's'}` : ''
             return (
               <li class="call-row" key={`${entry.id}-${entry.at}-${index}`}>
                 <span class={`call-dir call-dir-${entry.direction}`}>
@@ -50,8 +62,8 @@ export default function CallsPage({ call, callLog, profiles, onClear }) {
                 </span>
                 <Avatar profile={profile} username={entry.peer} size="sm" />
                 <div class="call-row-main">
-                  <strong>{profile?.display_name || entry.peer}</strong>
-                  <span class="handle">@{entry.peer}</span>
+                  <strong>{(profile?.display_name || entry.peer) + othersText}</strong>
+                  <span class="handle">@{entry.peer}{othersText}</span>
                 </div>
                 <span class="call-outcome">{outcomeText(entry)}</span>
                 <span class="call-time muted">{formatWhen(entry.at)}</span>

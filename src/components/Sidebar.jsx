@@ -7,6 +7,7 @@ import {
   KeyRound,
   Code,
   User,
+  Settings,
   RefreshCw,
   PanelLeftClose,
   PanelLeftOpen,
@@ -36,6 +37,7 @@ export default function Sidebar({ me, page, onNavigate, counts, sseStatus, refre
     { id: 'apps', label: 'Apps', icon: KeyRound, count: 0 },
     { id: 'developer', label: 'Developer', icon: Code, count: 0 },
     { id: 'profile', label: 'Profile', icon: User, count: 0 },
+    { id: 'settings', label: 'Settings', icon: Settings, count: 0 },
   ]
 
   return (

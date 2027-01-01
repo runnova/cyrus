@@ -7,26 +7,41 @@ const SICNORP_KEY = 'cyrus.sicnorp'
 export const SICNORP_MAX_SECONDS = 10
 export const AUTO_SICNORP_SECONDS = 30
 
+export const VIDEO_QUALITIES = [
+  { value: '360', label: '360p' },
+  { value: '480', label: '480p' },
+  { value: '720', label: '720p' },
+  { value: '1080', label: '1080p' },
+]
+
+function settingsShape(source) {
+  const amount = Number(source?.noiseAmount)
+  const quality = String(source?.videoQuality ?? '')
+  return {
+    forceTurn: source?.forceTurn === true,
+    notifications: source?.notifications === true,
+    sicnorpAuto: source?.sicnorpAuto === true,
+    sounds: source?.sounds !== false,
+    micId: typeof source?.micId === 'string' ? source.micId : '',
+    speakerId: typeof source?.speakerId === 'string' ? source.speakerId : '',
+    cameraId: typeof source?.cameraId === 'string' ? source.cameraId : '',
+    noiseCancel: source?.noiseCancel !== false,
+    noiseAmount: Number.isFinite(amount) ? Math.min(100, Math.max(0, Math.round(amount))) : 50,
+    videoQuality: VIDEO_QUALITIES.some((option) => option.value === quality) ? quality : '720',
+  }
+}
+
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
-    const parsed = raw ? JSON.parse(raw) : {}
-    return {
-      forceTurn: parsed?.forceTurn === true,
-      notifications: parsed?.notifications === true,
-      sicnorpAuto: parsed?.sicnorpAuto === true,
-    }
+    return settingsShape(raw ? JSON.parse(raw) : {})
   } catch {
-    return { forceTurn: false, notifications: false, sicnorpAuto: false }
+    return settingsShape({})
   }
 }
 
 export function saveSettings(settings) {
-  const next = {
-    forceTurn: settings?.forceTurn === true,
-    notifications: settings?.notifications === true,
-    sicnorpAuto: settings?.sicnorpAuto === true,
-  }
+  const next = settingsShape(settings || {})
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
   } catch {

@@ -266,7 +266,7 @@ export class TransferManager {
     if (evt.type === 'signal') {
       if (this.incoming && id === this.incoming.id) {
         const payload = data.payload
-        if (payload && payload.type === TRANSFER_SIGNAL && typeof payload.code === 'string') {
+        if (payload && payload.type === TRANSFER_SIGNAL && typeof payload.code === 'string' && !payload.link) {
           this.incoming.code = payload.code
         }
         return
